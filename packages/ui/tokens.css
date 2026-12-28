@@ -1,0 +1,61 @@
+:root {
+  /* Surfaces */
+  --surface-base: #ffffff;
+  --surface-page: #f7f8fa;
+  --surface-subtle: #f3f4f6;
+  --surface-muted: #eceef1;
+  --surface-canvas: #fafbfc;
+
+  /* Ink */
+  --ink-primary: #1f272e;
+  --ink-secondary: #68737d;
+  --ink-disabled: #9aa2aa;
+
+  /* Outlines */
+  --outline-default: #e2e6ea;
+  --outline-strong: #cdd3d9;
+
+  /* Accent */
+  --accent: #2490ef;
+  --accent-subtle: #eaf4fe;
+
+  /* Status */
+  --success: #2ead68;
+  --warning: #e6a23c;
+  --danger: #e35b5b;
+  --info: #3986d7;
+
+  /* Typography */
+  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 17px;
+  --text-2xl: 18px;
+
+  /* Spacing (4px base scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radius */
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 999px;
+
+  /* Elevation and focus */
+  --shadow-popover: 0 4px 12px rgb(31 39 46 / 8%);
+  --focus-ring: 0 0 0 2px var(--accent-subtle), 0 0 0 3px var(--accent);
+}
