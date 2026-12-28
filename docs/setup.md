@@ -28,10 +28,10 @@ curl http://localhost:3001/healthz
 ## Layout
 
 - `apps/web` — React 19 + Vite editor placeholder shell
-- `apps/server` — Fastify REST API, placeholder `/sync` endpoint, in-process scheduler
+- `apps/server` — Fastify REST API and placeholder `/sync` endpoint (Hocuspocus sync and the in-process scheduler land in later tickets)
 - `packages/model` — canonical model and Mermaid codec (ticket 02)
 - `packages/ui` — design tokens (`tokens.css`) and shared UI
-- `packages/client` — Hocuspocus client and platform adapter
+- `packages/client` — client-side sync/platform adapter scaffold (wired to Hocuspocus in ticket 11)
 - `packages/config` — shared tsconfig, ESLint, and Prettier config
 
 ## Database

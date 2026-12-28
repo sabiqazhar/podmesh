@@ -19,6 +19,8 @@ export function createTestContext(): TestContext {
 }
 
 export function cleanupTestContext(context: TestContext): void {
-  context.handle.close();
+  if (context.handle.sqlite.open) {
+    context.handle.close();
+  }
   rmSync(context.directory, { recursive: true, force: true });
 }

@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url));
+const serverRoot = resolve(currentDir, '..');
+const repoRoot = resolve(serverRoot, '../..');
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -18,13 +21,21 @@ export interface AppConfig {
   databasePath: string;
 }
 
+export function loadEnvFiles(): void {
+  for (const envPath of [resolve(repoRoot, '.env'), resolve(serverRoot, '.env')]) {
+    if (existsSync(envPath)) {
+      process.loadEnvFile(envPath);
+    }
+  }
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
   const parsed = envSchema.parse(env);
   const databasePath = parsed.DATABASE_PATH
     ? parsed.DATABASE_PATH === ':memory:'
       ? ':memory:'
       : resolve(process.cwd(), parsed.DATABASE_PATH)
-    : resolve(currentDir, '../data/podmesh.db');
+    : resolve(serverRoot, 'data/podmesh.db');
 
   return {
     nodeEnv: parsed.NODE_ENV,

@@ -1,9 +1,10 @@
 import { buildApp } from './app';
-import { loadConfig } from './config';
+import { loadConfig, loadEnvFiles } from './config';
 import { openDatabase } from './db/connection';
 import { runMigrations } from './db/migrate';
 
 async function main(): Promise<void> {
+  loadEnvFiles();
   const config = loadConfig();
   const handle = openDatabase(config.databasePath);
   runMigrations(handle.db);

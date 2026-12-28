@@ -37,7 +37,10 @@ export function App() {
       </div>
 
       <footer className="statusbar">
-        <span>Ready</span>
+        <span className="status-left">
+          <span className="status-dot" aria-hidden="true" />
+          <span>Ready</span>
+        </span>
         <span>Single node · SQLite</span>
       </footer>
     </div>

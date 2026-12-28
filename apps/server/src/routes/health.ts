@@ -1,4 +1,4 @@
-import { statfsSync } from 'node:fs';
+import { accessSync, constants, statfsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseHandle } from '../db/connection';
@@ -17,6 +17,11 @@ export function checkHealth(handle: DatabaseHandle, databasePath: string): Healt
   let sqliteOk: boolean;
   try {
     handle.sqlite.prepare('select 1 as ok').get();
+    if (databasePath !== ':memory:') {
+      const directory = dirname(resolve(databasePath));
+      accessSync(databasePath, constants.W_OK);
+      accessSync(directory, constants.W_OK);
+    }
     sqliteOk = true;
   } catch {
     sqliteOk = false;

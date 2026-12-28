@@ -6,12 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] bun workspaces + Turborepo with `web` and `server` apps plus `model`, `ui`, `client`, and `config` packages (PRD's api/realtime/worker merged into `server`)
-- [ ] TypeScript strict (including `noUncheckedIndexedAccess`) with shared tsconfig, ESLint, and Prettier config
-- [ ] SQLite database via `better-sqlite3` + Drizzle (WAL mode, `busy_timeout`, foreign keys on) created automatically; drizzle-kit migrations wired; env template documents required variables without secrets
-- [ ] `server` exposes `/healthz` reporting SQLite and disk status; placeholder `/sync` endpoint exists
-- [ ] Local dev runs with `bun install` + `bun dev` (web + server); Docker is not required for development (production image only)
-- [ ] Web app renders a placeholder shell using the design tokens (surface/ink/outline/accent/status, radii, spacing, Inter Variable, Lucide icons)
-- [ ] Vitest configured with at least one passing test per package/app; `bun run test` is green from a clean checkout with no external services
-- [ ] GitHub Actions CI uses Bun (`oven-sh/setup-bun`) and runs typecheck, lint, unit tests, and build on every PR
-- [ ] Short `docs/` note explains local setup and commands
+- [x] bun workspaces + Turborepo with `web` and `server` apps plus `model`, `ui`, `client`, and `config` packages (PRD's api/realtime/worker merged into `server`)
+- [x] TypeScript strict (including `noUncheckedIndexedAccess`) with shared tsconfig, ESLint, and Prettier config
+- [x] SQLite database via `better-sqlite3` + Drizzle (WAL mode, `busy_timeout`, foreign keys on) created automatically; drizzle-kit migrations wired; env template documents required variables without secrets
+- [x] `server` exposes `/healthz` reporting SQLite and disk status; placeholder `/sync` endpoint exists
+- [x] Local dev runs with `bun install` + `bun dev` (web + server); Docker is not required for development (production image only)
+- [x] Web app renders a placeholder shell using the design tokens (surface/ink/outline/accent/status, radii, spacing, Inter Variable, Lucide icons)
+- [x] Vitest configured with at least one passing test per package/app; `bun run test` is green from a clean checkout with no external services
+- [x] GitHub Actions CI uses Bun (`oven-sh/setup-bun`) and runs typecheck, lint, unit tests, and build on every PR
+- [x] Short `docs/` note explains local setup and commands

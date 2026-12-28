@@ -34,4 +34,19 @@ describe('GET /healthz', () => {
 
     await app.close();
   });
+
+  it('reports degraded when SQLite is unavailable', async () => {
+    context = createTestContext();
+    const app = buildApp({ handle: context.handle, databasePath: context.databasePath });
+    context.handle.close();
+
+    const response = await app.inject({ method: 'GET', url: '/healthz' });
+
+    expect(response.statusCode).toBe(503);
+    const body = response.json() as { status: string; checks: { sqlite: { ok: boolean } } };
+    expect(body.status).toBe('degraded');
+    expect(body.checks.sqlite.ok).toBe(false);
+
+    await app.close();
+  });
 });
