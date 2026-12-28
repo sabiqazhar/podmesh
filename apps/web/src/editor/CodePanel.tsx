@@ -13,12 +13,19 @@ type CopyStatus = 'idle' | 'copied' | 'failed';
 
 interface CodePanelProps {
   source: string;
+  hasBoard: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
   onDownload: () => void;
 }
 
-export function CodePanel({ source, expanded, onToggleExpanded, onDownload }: CodePanelProps) {
+export function CodePanel({
+  source,
+  hasBoard,
+  expanded,
+  onToggleExpanded,
+  onDownload,
+}: CodePanelProps) {
   const [activeTab, setActiveTab] = useState<TabId>('mermaid');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
 
@@ -67,11 +74,25 @@ export function CodePanel({ source, expanded, onToggleExpanded, onDownload }: Co
 
   const copyLabel =
     copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : 'Copy';
+  const isExpanded = expanded && hasBoard;
+
+  if (!hasBoard) {
+    return (
+      <section className="code-panel" aria-label="Code and agent panel" data-expanded="false">
+        <div className="code-panel-header">
+          <span className="code-toggle code-toggle-disabled" aria-disabled="true">
+            Mermaid source
+          </span>
+          <span className="code-summary">No board open</span>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <section className="code-panel" aria-label="Code and agent panel" data-expanded={expanded}>
+    <section className="code-panel" aria-label="Code and agent panel" data-expanded={isExpanded}>
       <div className="code-panel-header">
-        {expanded ? (
+        {isExpanded ? (
           <>
             <div className="code-tabs" role="tablist" aria-label="Board source views">
               {TABS.map((tab, index) => {
@@ -140,7 +161,7 @@ export function CodePanel({ source, expanded, onToggleExpanded, onDownload }: Co
         )}
       </div>
 
-      {expanded && (
+      {isExpanded && (
         <div className="code-body">
           {activeTab === 'mermaid' && (
             <div

@@ -28,6 +28,10 @@
   --warning: #e6a23c;
   --danger: #e35b5b;
   --info: #3986d7;
+  /* Darker status inks keep small icons, destructive text, and danger buttons at WCAG AA. */
+  --warning-strong: #9a6700;
+  --danger-strong: #b42318;
+  --danger-strong-hover: #912018;
 
   /* Typography */
   --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;

@@ -1,14 +1,12 @@
 import { useId } from 'react';
 import { PALETTE_GROUPS, PALETTE_SHAPES, ShapePreview } from './shapes';
-import type { PanelDismiss } from './types';
 
 interface PaletteProps {
   search: string;
   onSearchChange: (value: string) => void;
-  dismiss: PanelDismiss;
 }
 
-export function Palette({ search, onSearchChange, dismiss }: PaletteProps) {
+export function Palette({ search, onSearchChange }: PaletteProps) {
   const searchId = useId();
   const query = search.trim().toLowerCase();
   const matches = PALETTE_SHAPES.filter((shape) => {
@@ -22,21 +20,7 @@ export function Palette({ search, onSearchChange, dismiss }: PaletteProps) {
   });
 
   return (
-    <div className="panel palette-panel">
-      <div className="panel-header">
-        <h2 className="panel-title">Shapes</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={dismiss.label}
-          title={dismiss.label}
-          onClick={dismiss.onClick}
-          autoFocus={dismiss.autoFocus}
-        >
-          {dismiss.icon}
-        </button>
-      </div>
-
+    <div className="palette-content">
       <div className="palette-search">
         <label htmlFor={searchId} className="field-label">
           Search shapes

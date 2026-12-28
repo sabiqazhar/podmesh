@@ -1,8 +1,11 @@
+import type { RefObject } from 'react';
 import type { Direction } from './board';
 
 interface CanvasProps {
+  hasBoard: boolean;
   direction: Direction;
   showGrid: boolean;
+  canvasRef: RefObject<HTMLElement | null>;
 }
 
 function DiagramMotif({ direction }: { direction: Direction }) {
@@ -59,18 +62,34 @@ function DiagramMotif({ direction }: { direction: Direction }) {
   );
 }
 
-export function Canvas({ direction, showGrid }: CanvasProps) {
+export function Canvas({ hasBoard, direction, showGrid, canvasRef }: CanvasProps) {
   return (
-    <main className="canvas" aria-label="Diagram canvas" data-grid={showGrid ? 'on' : 'off'}>
-      {/* TODO(ticket 04): replace the empty state with the interactive SVG canvas once it lands. */}
-      <div className="canvas-empty">
-        <DiagramMotif direction={direction} />
-        <h2 className="canvas-empty-title">This board is empty</h2>
-        <p className="canvas-empty-body">
-          Shape placement and connectors are coming soon. Set the diagram direction in the Board
-          panel to prepare the layout.
-        </p>
-      </div>
+    <main
+      ref={canvasRef}
+      id="board-canvas"
+      className="canvas"
+      aria-label="Diagram canvas"
+      tabIndex={-1}
+      data-grid={hasBoard && showGrid ? 'on' : 'off'}
+    >
+      {hasBoard ? (
+        // TODO(ticket 04): replace the empty state with the interactive SVG canvas once it lands.
+        <div className="canvas-empty">
+          <DiagramMotif direction={direction} />
+          <h2 className="canvas-empty-title">This board is empty</h2>
+          <p className="canvas-empty-body">
+            Shape placement and connectors are coming soon. Set the diagram direction in the Board
+            panel to prepare the layout.
+          </p>
+        </div>
+      ) : (
+        <div className="canvas-empty">
+          <h2 className="canvas-empty-title">Select a board or create one.</h2>
+          <p className="canvas-empty-body">
+            Open a board from the Files tab or create a new one to start a session.
+          </p>
+        </div>
+      )}
     </main>
   );
 }
