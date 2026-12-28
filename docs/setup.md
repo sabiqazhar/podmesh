@@ -27,7 +27,7 @@ curl http://localhost:3001/healthz
 
 ## Layout
 
-- `apps/web` — React 19 + Vite editor placeholder shell
+- `apps/web` — React 19 + Vite editor shell (empty board UI; canvas editing lands in ticket 04)
 - `apps/server` — Fastify REST API and placeholder `/sync` endpoint (Hocuspocus sync and the in-process scheduler land in later tickets)
 - `packages/model` — canonical model and Mermaid codec (ticket 02)
 - `packages/ui` — design tokens (`tokens.css`) and shared UI
