@@ -1,12 +1,33 @@
 import { useId } from 'react';
-import { PALETTE_GROUPS, PALETTE_SHAPES, ShapePreview } from './shapes';
+import type { DragEvent as ReactDragEvent } from 'react';
+import {
+  PALETTE_GROUPS,
+  PALETTE_SHAPES,
+  SHAPE_DRAG_MIME,
+  ShapePreview,
+  type PaletteShape,
+  type ShapeId,
+} from './shapes';
 
 interface PaletteProps {
   search: string;
   onSearchChange: (value: string) => void;
+  activeShapeId?: ShapeId | null;
+  hasBoard?: boolean;
+  onShapeClick?: (shape: PaletteShape) => void;
+  onShapeDragStart?: (shape: PaletteShape) => void;
+  onShapeDragEnd?: () => void;
 }
 
-export function Palette({ search, onSearchChange }: PaletteProps) {
+export function Palette({
+  search,
+  onSearchChange,
+  activeShapeId = null,
+  hasBoard = true,
+  onShapeClick,
+  onShapeDragStart,
+  onShapeDragEnd,
+}: PaletteProps) {
   const searchId = useId();
   const query = search.trim().toLowerCase();
   const matches = PALETTE_SHAPES.filter((shape) => {
@@ -18,6 +39,13 @@ export function Palette({ search, onSearchChange }: PaletteProps) {
       shape.keywords.some((keyword) => keyword.includes(query))
     );
   });
+
+  function handleDragStart(event: ReactDragEvent<HTMLButtonElement>, shape: PaletteShape) {
+    event.dataTransfer.setData(SHAPE_DRAG_MIME, shape.id);
+    event.dataTransfer.setData('text/plain', shape.id);
+    event.dataTransfer.effectAllowed = 'copy';
+    onShapeDragStart?.(shape);
+  }
 
   return (
     <div className="palette-content">
@@ -51,12 +79,26 @@ export function Palette({ search, onSearchChange }: PaletteProps) {
               <section key={group} className="palette-group">
                 <h3 className="palette-group-title">{group}</h3>
                 <ul className="shape-list">
-                  {shapes.map((shape) => (
-                    <li key={shape.id} className="shape-row">
-                      <ShapePreview shape={shape.id} />
-                      <span>{shape.label}</span>
-                    </li>
-                  ))}
+                  {shapes.map((shape) => {
+                    const active = activeShapeId === shape.id;
+                    return (
+                      <li key={shape.id}>
+                        <button
+                          type="button"
+                          className={`shape-row${active ? ' is-active' : ''}`}
+                          aria-pressed={active}
+                          disabled={!hasBoard}
+                          draggable={hasBoard}
+                          onClick={() => onShapeClick?.(shape)}
+                          onDragStart={(event) => handleDragStart(event, shape)}
+                          onDragEnd={() => onShapeDragEnd?.()}
+                        >
+                          <ShapePreview shape={shape.id} />
+                          <span>{shape.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             );
@@ -64,8 +106,9 @@ export function Palette({ search, onSearchChange }: PaletteProps) {
         )}
       </div>
 
-      {/* TODO(ticket 04): make shape rows draggable/clickable to place nodes on the canvas. */}
-      <p className="palette-note">Shape placement on the canvas is coming soon.</p>
+      <p className="palette-note">
+        Drag a shape onto the canvas, or click a shape to place it at the center of the viewport.
+      </p>
     </div>
   );
 }

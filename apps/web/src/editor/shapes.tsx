@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+export const SHAPE_DRAG_MIME = 'application/x-podmesh-shape';
+
 export type ShapeId =
   | 'rect'
   | 'round'

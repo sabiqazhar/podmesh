@@ -13,10 +13,12 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
+    "@podmesh/model": "workspace:*",
     "@podmesh/ui": "workspace:*",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

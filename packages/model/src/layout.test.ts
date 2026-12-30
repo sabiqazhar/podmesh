@@ -33,7 +33,11 @@ function deepFreeze<T>(value: T): T {
 
 describe('autoLayout', () => {
   it('lays out a diamond top-to-bottom with 84 px rank gaps, 52 px sibling gaps, and 56 px margins', () => {
-    const diagram = model('TD', [node('A'), node('B'), node('C')], [edge('A', 'B'), edge('A', 'C')]);
+    const diagram = model(
+      'TD',
+      [node('A'), node('B'), node('C')],
+      [edge('A', 'B'), edge('A', 'C')],
+    );
     const result = autoLayout(diagram);
 
     // Blank rect nodes are 80x40. Layer 0 has A; layer 1 has B and C.
@@ -43,7 +47,11 @@ describe('autoLayout', () => {
   });
 
   it('lays out left-to-right with ranks on the x axis and centered layers on the y axis', () => {
-    const diagram = model('LR', [node('A'), node('B'), node('C')], [edge('A', 'B'), edge('A', 'C')]);
+    const diagram = model(
+      'LR',
+      [node('A'), node('B'), node('C')],
+      [edge('A', 'B'), edge('A', 'C')],
+    );
     const result = autoLayout(diagram);
 
     expect(result.nodes.A).toEqual({ x: 56, y: 102 });

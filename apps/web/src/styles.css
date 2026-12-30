@@ -404,9 +404,38 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
   height: 28px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--ink-primary);
   font-size: var(--text-sm);
+  text-align: left;
+}
+
+.shape-row:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.shape-row:active:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.shape-row.is-active {
+  background: var(--accent-subtle);
+  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 600;
+}
+
+.shape-row:disabled {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+
+.shape-row:disabled .shape-preview {
+  color: var(--ink-disabled);
 }
 
 .shape-preview {
@@ -433,28 +462,58 @@ button:disabled {
 
 .canvas {
   position: relative;
-  display: grid;
-  place-items: center;
   min-width: 0;
   min-height: 0;
-  padding: var(--space-8);
   overflow: hidden;
   background-color: var(--surface-canvas);
   /* Dot grid gives spatial reference for placing and aligning shapes (design.md 4.3). */
   background-image: radial-gradient(var(--outline-default) 1px, transparent 1px);
   background-size: 20px 20px;
+  touch-action: none;
+  user-select: none;
 }
 
 .canvas[data-grid='off'] {
   background-image: none;
 }
 
+.canvas[data-pan='ready'] {
+  cursor: grab;
+}
+
+.canvas[data-pan='active'] {
+  cursor: grabbing;
+}
+
+.canvas[data-placement='active'] {
+  cursor: crosshair;
+}
+
+.canvas[data-drop='active'] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.canvas-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
 .canvas-empty {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 320px;
+  justify-content: center;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: var(--space-8);
   text-align: center;
+  pointer-events: none;
 }
 
 .canvas-motif {
@@ -486,6 +545,108 @@ button:disabled {
   color: var(--ink-secondary);
   font-size: var(--text-sm);
   line-height: 1.55;
+}
+
+.scene-group rect {
+  fill: var(--surface-subtle);
+  stroke: var(--outline-default);
+  stroke-width: 1.5;
+}
+
+.scene-group-title {
+  fill: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  user-select: none;
+}
+
+.scene-node {
+  cursor: grab;
+}
+
+.scene-node.is-dragging {
+  cursor: grabbing;
+}
+
+.node-shape {
+  fill: var(--surface-base);
+  stroke: var(--outline-strong);
+  stroke-width: 1.5;
+}
+
+.node-shape-divider {
+  fill: none;
+  stroke: var(--outline-strong);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.scene-node.is-hovered .node-shape,
+.scene-node.is-hovered .node-shape-divider {
+  stroke: var(--ink-secondary);
+}
+
+.scene-node.is-selected .node-shape,
+.scene-node.is-selected .node-shape-divider {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.node-selection-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.node-label {
+  fill: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  pointer-events: none;
+  user-select: none;
+}
+
+.node-port {
+  fill: var(--surface-base);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scene-node.is-hovered .node-port,
+.scene-node.is-selected .node-port {
+  opacity: 1;
+}
+
+.placement-ghost {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.canvas-controls {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--outline-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+}
+
+.canvas-zoom-value {
+  min-width: 44px;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /* Inspector */

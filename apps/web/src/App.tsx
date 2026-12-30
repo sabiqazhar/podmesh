@@ -1,6 +1,8 @@
+import { serializeMermaid } from '@podmesh/model';
 import { Files, PanelLeftClose, PanelRightClose, PanelRightOpen, Shapes, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Canvas } from './editor/Canvas';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Doc } from 'yjs';
+import { Canvas, type CanvasStatus, type PlacementState } from './editor/Canvas';
 import { CodePanel } from './editor/CodePanel';
 import { Inspector } from './editor/Inspector';
 import { MoveToDialog } from './editor/MoveToDialog';
@@ -10,6 +12,14 @@ import { Toast, type ToastMessage } from './editor/Toast';
 import { Topbar } from './editor/Topbar';
 import { VaultSidebar } from './editor/VaultSidebar';
 import { downloadMermaid, mermaidSource, type Direction } from './editor/board';
+import {
+  createBoardDoc,
+  getBoardDirection,
+  materializeModel,
+  setBoardDirection,
+} from './editor/document';
+import type { PaletteShape } from './editor/shapes';
+import { useBoardScene } from './editor/useBoardScene';
 import {
   closeTab,
   createBoard,
@@ -64,6 +74,12 @@ export function App() {
   const [moveTargetId, setMoveTargetId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [placement, setPlacement] = useState<PlacementState | null>(null);
+  const [canvasStatus, setCanvasStatus] = useState<CanvasStatus>({
+    zoom: 1,
+    selectionLabel: 'No selection',
+    placementLabel: null,
+  });
   const sidebarButtonRef = useRef<HTMLButtonElement>(null);
   const inspectorButtonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLElement>(null);
@@ -72,10 +88,35 @@ export function App() {
   const lastPanelRef = useRef<Exclude<MobilePanel, null> | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const toastCounterRef = useRef(0);
+  const placementTokenRef = useRef(0);
+  const docsRef = useRef<Map<string, Doc>>(new Map());
+
+  const activeFile = getActiveFile(vault);
+  let activeDoc = activeFile ? (docsRef.current.get(activeFile.id) ?? null) : null;
+  if (activeFile && !activeDoc) {
+    activeDoc = createBoardDoc({ direction: activeFile.direction, title: activeFile.name });
+    docsRef.current.set(activeFile.id, activeDoc);
+  }
+  const scene = useBoardScene(activeDoc);
 
   useEffect(() => {
     vaultRef.current = vault;
   }, [vault]);
+
+  useEffect(() => {
+    if (!activeDoc || !activeFile) return;
+    if (getBoardDirection(activeDoc) !== activeFile.direction) {
+      setBoardDirection(activeDoc, activeFile.direction);
+    }
+  }, [activeDoc, activeFile?.direction]);
+
+  useEffect(() => {
+    setPlacement(null);
+  }, [activeFile?.id]);
+
+  const handleCanvasStatus = useCallback((status: CanvasStatus) => {
+    setCanvasStatus(status);
+  }, []);
 
   useEffect(() => {
     if (loadError) {
@@ -372,7 +413,9 @@ export function App() {
     if (!node || node.kind !== 'file' || node.trashedAt !== null) {
       return;
     }
-    downloadMermaid(mermaidSource(node));
+    const boardDoc = docsRef.current.get(id);
+    const text = boardDoc ? serializeMermaid(materializeModel(boardDoc)).text : mermaidSource(node);
+    downloadMermaid(text);
     showToast('Exported diagram.mmd');
   }
 
@@ -502,9 +545,16 @@ export function App() {
   }
 
   function handleDirectionChange(direction: Direction) {
+    const active = getActiveFile(vaultRef.current);
+    if (active) {
+      const boardDoc = docsRef.current.get(active.id);
+      if (boardDoc) setBoardDirection(boardDoc, direction);
+    }
     setVault((current) => {
-      const active = getActiveFile(current);
-      return active ? updateBoardSettings(current, active.id, { direction }) : current;
+      const currentActive = getActiveFile(current);
+      return currentActive
+        ? updateBoardSettings(current, currentActive.id, { direction })
+        : current;
     });
   }
 
@@ -519,7 +569,25 @@ export function App() {
     setMobilePanel((current) => (current === panel ? null : panel));
   }
 
-  const activeFile = getActiveFile(vault);
+  function handleShapeClick(shape: PaletteShape) {
+    if (!activeFile) return;
+    placementTokenRef.current += 1;
+    setPlacement({ shapeId: shape.id, token: placementTokenRef.current });
+  }
+
+  function handleShapeDragStart(shape: PaletteShape) {
+    if (!activeFile) return;
+    setPlacement({ shapeId: shape.id, token: 0 });
+  }
+
+  function handleShapeDragEnd() {
+    setPlacement((current) => (current && current.token === 0 ? null : current));
+  }
+
+  function handlePlacementComplete() {
+    setPlacement(null);
+  }
+
   const dirtyFileId = saveFailed ? (vault.activeFileId ?? null) : null;
 
   useEffect(() => {
@@ -534,7 +602,7 @@ export function App() {
       input.select();
     }
   }, [activeFile?.id]);
-  const source = activeFile ? mermaidSource(activeFile) : '';
+  const source = activeFile ? serializeMermaid(scene.model).text : '';
   const folderPath = activeFile ? getFolderPath(vault, activeFile.parentId) : 'Vault root';
   const selectedNode = selectedNodeId ? getNode(vault, selectedNodeId) : undefined;
   const selectedId = selectedNode && selectedNode.trashedAt === null ? selectedNode.id : null;
@@ -573,6 +641,11 @@ export function App() {
         dirtyFileId={dirtyFileId}
         search={search}
         onSearchChange={setSearch}
+        activeShapeId={placement?.shapeId ?? null}
+        hasBoard={Boolean(activeFile)}
+        onShapeClick={handleShapeClick}
+        onShapeDragStart={handleShapeDragStart}
+        onShapeDragEnd={handleShapeDragEnd}
         onSidebarTabChange={(tab) => setVault((current) => setSidebarTab(current, tab))}
         onTrashOpenChange={setTrashOpen}
         onSelect={setSelectedNodeId}
@@ -708,9 +781,14 @@ export function App() {
 
           <Canvas
             hasBoard={Boolean(activeFile)}
+            scene={scene}
+            doc={activeDoc}
             direction={activeFile?.direction ?? 'TD'}
             showGrid={activeFile?.showGrid ?? true}
             canvasRef={canvasRef}
+            placement={placement}
+            onPlacementComplete={handlePlacementComplete}
+            onStatusChange={handleCanvasStatus}
           />
 
           {inspectorCollapsed ? (
@@ -745,8 +823,12 @@ export function App() {
         />
 
         <footer className="statusbar">
-          <span>{activeFile ? 'No selection' : 'No board open'}</span>
-          <span>Zoom 100%</span>
+          <span>
+            {activeFile
+              ? (canvasStatus.placementLabel ?? canvasStatus.selectionLabel)
+              : 'No board open'}
+          </span>
+          <span>Zoom {Math.round(canvasStatus.zoom * 100)}%</span>
         </footer>
       </div>
 

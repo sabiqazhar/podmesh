@@ -4,6 +4,7 @@ import { FileExplorer } from './FileExplorer';
 import { Palette } from './Palette';
 import { TrashView } from './TrashView';
 import { nextTablistIndex } from './tablistKeys';
+import type { PaletteShape, ShapeId } from './shapes';
 import type { PanelDismiss } from './types';
 import { getTrashItems, type SidebarTab, type VaultState } from './vault';
 
@@ -20,6 +21,11 @@ interface VaultSidebarProps {
   dirtyFileId: string | null;
   search: string;
   onSearchChange: (value: string) => void;
+  activeShapeId: ShapeId | null;
+  hasBoard: boolean;
+  onShapeClick: (shape: PaletteShape) => void;
+  onShapeDragStart: (shape: PaletteShape) => void;
+  onShapeDragEnd: () => void;
   onSidebarTabChange: (tab: SidebarTab) => void;
   onTrashOpenChange: (open: boolean) => void;
   onSelect: (id: string | null) => void;
@@ -76,6 +82,11 @@ export function VaultSidebar({
   dirtyFileId,
   search,
   onSearchChange,
+  activeShapeId,
+  hasBoard,
+  onShapeClick,
+  onShapeDragStart,
+  onShapeDragEnd,
   onSidebarTabChange,
   onTrashOpenChange,
   onSelect,
@@ -194,7 +205,15 @@ export function VaultSidebar({
             />
           )
         ) : (
-          <Palette search={search} onSearchChange={onSearchChange} />
+          <Palette
+            search={search}
+            onSearchChange={onSearchChange}
+            activeShapeId={activeShapeId}
+            hasBoard={hasBoard}
+            onShapeClick={onShapeClick}
+            onShapeDragStart={onShapeDragStart}
+            onShapeDragEnd={onShapeDragEnd}
+          />
         )}
       </div>
     </div>
