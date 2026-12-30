@@ -25,6 +25,8 @@ export {
 export { MermaidParseError, parseMermaid, edgeToRawLine, parseStyleList } from './parse';
 export { serializeMermaid } from './serialize';
 export { sizeNode } from './size';
+export { autoLayout, LAYOUT_MARGIN, LAYOUT_RANK_GAP, LAYOUT_SIBLING_GAP } from './layout';
+export type { LayoutBounds, LayoutPoint, LayoutResult } from './layout';
 export { buildAgentPrompt } from './prompt';
 export type { AgentPromptOptions } from './prompt';
 
