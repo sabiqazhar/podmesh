@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Layered Sugiyama-style layout: longest-path layering, centered cross-axis ordering, rank gap 84 px, sibling gap 52 px, margin 56 px
-- [ ] TD/TB, LR, BT, and RL supported; BT/RL mirrored on the primary axis
-- [ ] Cycles handled with invisible seed nodes; self-loops do not affect layering
-- [ ] Output includes positions for nodes and bounds for groups; layout is deterministic for the same model
-- [ ] Layout never mutates the canonical model (positions only); nodes, edges, classes, and groups are unchanged
-- [ ] Unit tests cover each direction, a cycle, a self-loop, an empty diagram, disconnected nodes, and a group with members
+- [x] Layered Sugiyama-style layout: longest-path layering, centered cross-axis ordering, rank gap 84 px, sibling gap 52 px, margin 56 px
+- [x] TD/TB, LR, BT, and RL supported; BT/RL mirrored on the primary axis
+- [x] Cycles handled with invisible seed nodes; self-loops do not affect layering
+- [x] Output includes positions for nodes and bounds for groups; layout is deterministic for the same model
+- [x] Layout never mutates the canonical model (positions only); nodes, edges, classes, and groups are unchanged
+- [x] Unit tests cover each direction, a cycle, a self-loop, an empty diagram, disconnected nodes, and a group with members
