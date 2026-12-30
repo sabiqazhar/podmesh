@@ -77,7 +77,7 @@ function isVaultState(value: unknown): value is VaultState {
   if (!Array.isArray(recentFileIds) || !recentFileIds.every((id) => typeof id === 'string')) {
     return false;
   }
-  if (sidebarTab !== 'files' && sidebarTab !== 'shapes') {
+  if (sidebarTab !== 'files' && sidebarTab !== 'shapes' && sidebarTab !== 'outline') {
     return false;
   }
   if (

@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   addGroup,
   addNode,
+  copyNodes,
   createBoardDoc,
+  duplicateNodes,
   getBoardDirection,
   materializeModel,
   materializeScene,
   moveNode,
+  moveNodes,
+  pasteNodes,
   removeNode,
+  removeNodes,
   setBoardDirection,
+  setNodeStyle,
+  updateNodeClasses,
+  updateNodeLabel,
+  updateNodeShape,
 } from './document';
 
 describe('board document', () => {
@@ -93,5 +102,88 @@ describe('board document', () => {
     expect(materializeScene(doc).groups).toEqual([
       { id: 'g1', title: 'Service', nodes: [], x: 40, y: 60, w: 320, h: 210 },
     ]);
+  });
+});
+
+describe('board editing operations', () => {
+  it('updates node label, shape, classes, and styles in local transactions', () => {
+    const doc = createBoardDoc();
+    const id = addNode(doc, { label: 'Process', shape: 'rect', x: 100, y: 120 });
+
+    updateNodeLabel(doc, id, 'Review order');
+    updateNodeShape(doc, id, 'diamond');
+    updateNodeClasses(doc, id, [' primary ', '', 'danger']);
+    setNodeStyle(doc, id, 'fill', ' #eef2ff ');
+    setNodeStyle(doc, id, 'stroke', '#4f46e5');
+    setNodeStyle(doc, id, 'stroke', '');
+
+    expect(materializeModel(doc).nodes[0]).toEqual({
+      id,
+      label: 'Review order',
+      shape: 'diamond',
+      classes: ['primary', 'danger'],
+      styles: { fill: '#eef2ff' },
+    });
+  });
+
+  it('moves multiple nodes in one transaction', () => {
+    const doc = createBoardDoc();
+    const first = addNode(doc, { label: 'First', shape: 'rect', x: 0, y: 0 });
+    const second = addNode(doc, { label: 'Second', shape: 'rect', x: 100, y: 100 });
+
+    moveNodes(doc, [
+      { id: first, x: 20, y: 40 },
+      { id: second, x: 120, y: 140 },
+    ]);
+
+    const nodes = materializeScene(doc).nodes;
+    expect(nodes[0]).toMatchObject({ id: first, x: 20, y: 40 });
+    expect(nodes[1]).toMatchObject({ id: second, x: 120, y: 140 });
+  });
+
+  it('removes multiple nodes and their order entries', () => {
+    const doc = createBoardDoc();
+    const first = addNode(doc, { label: 'First', shape: 'rect', x: 0, y: 0 });
+    const second = addNode(doc, { label: 'Second', shape: 'rect', x: 100, y: 0 });
+    addNode(doc, { label: 'Third', shape: 'rect', x: 200, y: 0 });
+
+    removeNodes(doc, [first, second]);
+
+    expect(materializeModel(doc).nodes.map((node) => node.label)).toEqual(['Third']);
+  });
+
+  it('copies, pastes, and duplicates a selection with offsets and styles', () => {
+    const doc = createBoardDoc();
+    const first = addNode(doc, { label: 'First', shape: 'rect', x: 100, y: 200 });
+    const second = addNode(doc, { label: 'Second', shape: 'round', x: 260, y: 320 });
+    updateNodeClasses(doc, first, ['primary']);
+    setNodeStyle(doc, second, 'fill', '#ecfdf5');
+
+    const clipboard = copyNodes(doc, [first, second]);
+    expect(clipboard).not.toBeNull();
+    expect(clipboard?.nodes).toHaveLength(2);
+
+    const pasted = pasteNodes(doc, clipboard!, { x: 40, y: 60 });
+    expect(pasted).toEqual(['N3', 'N4']);
+    const afterPaste = materializeScene(doc).nodes;
+    expect(afterPaste[2]).toMatchObject({
+      id: 'N3',
+      label: 'First',
+      x: 140,
+      y: 260,
+      classes: ['primary'],
+    });
+    expect(afterPaste[3]).toMatchObject({
+      id: 'N4',
+      label: 'Second',
+      shape: 'round',
+      x: 300,
+      y: 380,
+      styles: { fill: '#ecfdf5' },
+    });
+
+    const duplicated = duplicateNodes(doc, [pasted[0]!]);
+    expect(duplicated).toEqual(['N5']);
+    expect(materializeScene(doc).nodes[4]).toMatchObject({ id: 'N5', label: 'First' });
   });
 });

@@ -1,6 +1,9 @@
 import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
+import type { Doc } from 'yjs';
+import type { BoardScene } from './document';
 import { FileExplorer } from './FileExplorer';
+import { Outline } from './Outline';
 import { Palette } from './Palette';
 import { TrashView } from './TrashView';
 import { nextTablistIndex } from './tablistKeys';
@@ -11,6 +14,7 @@ import { getTrashItems, type SidebarTab, type VaultState } from './vault';
 const SIDEBAR_TABS: ReadonlyArray<{ id: SidebarTab; label: string }> = [
   { id: 'files', label: 'Files' },
   { id: 'shapes', label: 'Shapes' },
+  { id: 'outline', label: 'Outline' },
 ];
 
 interface VaultSidebarProps {
@@ -23,6 +27,10 @@ interface VaultSidebarProps {
   onSearchChange: (value: string) => void;
   activeShapeId: ShapeId | null;
   hasBoard: boolean;
+  boardScene: BoardScene;
+  boardDoc: Doc | null;
+  selectedNodeIds: string[];
+  onNodeSelectionChange: (ids: string[]) => void;
   onShapeClick: (shape: PaletteShape) => void;
   onShapeDragStart: (shape: PaletteShape) => void;
   onShapeDragEnd: () => void;
@@ -84,6 +92,10 @@ export function VaultSidebar({
   onSearchChange,
   activeShapeId,
   hasBoard,
+  boardScene,
+  boardDoc,
+  selectedNodeIds,
+  onNodeSelectionChange,
   onShapeClick,
   onShapeDragStart,
   onShapeDragEnd,
@@ -204,7 +216,7 @@ export function VaultSidebar({
               trashCount={trashItems.length}
             />
           )
-        ) : (
+        ) : sidebarTab === 'shapes' ? (
           <Palette
             search={search}
             onSearchChange={onSearchChange}
@@ -213,6 +225,14 @@ export function VaultSidebar({
             onShapeClick={onShapeClick}
             onShapeDragStart={onShapeDragStart}
             onShapeDragEnd={onShapeDragEnd}
+          />
+        ) : (
+          <Outline
+            hasBoard={hasBoard}
+            scene={boardScene}
+            doc={boardDoc}
+            selectedIds={selectedNodeIds}
+            onSelectionChange={onNodeSelectionChange}
           />
         )}
       </div>

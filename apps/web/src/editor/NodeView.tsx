@@ -7,18 +7,47 @@ export function ShapeGeometry({
   shape,
   width,
   height,
+  fill,
+  stroke,
 }: {
   shape: Shape;
   width: number;
   height: number;
+  fill?: string;
+  stroke?: string;
 }) {
   const halfWidth = width / 2;
   const halfHeight = height / 2;
+  const shapeStyle = {
+    ...(fill ? { fill } : {}),
+    ...(stroke ? { stroke } : {}),
+  };
+  const dividerStyle = stroke ? { stroke } : undefined;
   switch (shape) {
     case 'rect':
-      return <rect className="node-shape" x="0" y="0" width={width} height={height} rx="6" />;
+      return (
+        <rect
+          className="node-shape"
+          x="0"
+          y="0"
+          width={width}
+          height={height}
+          rx="6"
+          style={shapeStyle}
+        />
+      );
     case 'round':
-      return <rect className="node-shape" x="0" y="0" width={width} height={height} rx="12" />;
+      return (
+        <rect
+          className="node-shape"
+          x="0"
+          y="0"
+          width={width}
+          height={height}
+          rx="12"
+          style={shapeStyle}
+        />
+      );
     case 'stadium':
       return (
         <rect
@@ -28,15 +57,25 @@ export function ShapeGeometry({
           width={width}
           height={height}
           rx={Math.min(height / 2, width / 2)}
+          style={shapeStyle}
         />
       );
     case 'subroutine':
       return (
         <>
-          <rect className="node-shape" x="0" y="0" width={width} height={height} rx="4" />
+          <rect
+            className="node-shape"
+            x="0"
+            y="0"
+            width={width}
+            height={height}
+            rx="4"
+            style={shapeStyle}
+          />
           <path
             className="node-shape-divider"
             d={`M 12 0 V ${height} M ${width - 12} 0 V ${height}`}
+            style={dividerStyle}
           />
         </>
       );
@@ -47,10 +86,12 @@ export function ShapeGeometry({
           <path
             className="node-shape"
             d={`M 0 ${ellipseHeight} A ${halfWidth} ${ellipseHeight} 0 0 1 ${width} ${ellipseHeight} V ${height - ellipseHeight} A ${halfWidth} ${ellipseHeight} 0 0 1 0 ${height - ellipseHeight} Z`}
+            style={shapeStyle}
           />
           <path
             className="node-shape-divider"
             d={`M 0 ${ellipseHeight} A ${halfWidth} ${ellipseHeight} 0 0 0 ${width} ${ellipseHeight}`}
+            style={dividerStyle}
           />
         </>
       );
@@ -63,6 +104,7 @@ export function ShapeGeometry({
           cy={halfHeight}
           rx={halfWidth}
           ry={halfHeight}
+          style={shapeStyle}
         />
       );
     case 'diamond':
@@ -70,6 +112,7 @@ export function ShapeGeometry({
         <polygon
           className="node-shape"
           points={`${halfWidth},0 ${width},${halfHeight} ${halfWidth},${height} 0,${halfHeight}`}
+          style={shapeStyle}
         />
       );
     case 'hexagon':
@@ -77,6 +120,7 @@ export function ShapeGeometry({
         <polygon
           className="node-shape"
           points={`${width * 0.25},0 ${width * 0.75},0 ${width},${halfHeight} ${width * 0.75},${height} ${width * 0.25},${height} 0,${halfHeight}`}
+          style={shapeStyle}
         />
       );
     case 'asymmetric':
@@ -84,15 +128,24 @@ export function ShapeGeometry({
         <path
           className="node-shape"
           d={`M 0 0 H ${width} L ${width - 16} ${halfHeight} L ${width} ${height} H 0 Z`}
+          style={shapeStyle}
         />
       );
     case 'parallelogram':
       return (
-        <path className="node-shape" d={`M 16 0 H ${width} L ${width - 16} ${height} H 0 Z`} />
+        <path
+          className="node-shape"
+          d={`M 16 0 H ${width} L ${width - 16} ${height} H 0 Z`}
+          style={shapeStyle}
+        />
       );
     case 'trapezoid':
       return (
-        <path className="node-shape" d={`M 16 0 H ${width - 16} L ${width} ${height} H 0 Z`} />
+        <path
+          className="node-shape"
+          d={`M 16 0 H ${width - 16} L ${width} ${height} H 0 Z`}
+          style={shapeStyle}
+        />
       );
   }
 }
@@ -103,6 +156,7 @@ function NodeLabel({ node }: { node: SceneNode }) {
   const lineHeight = 18;
   const centerX = node.width / 2;
   const centerY = node.height / 2;
+  const textStyle = node.styles.color ? { fill: node.styles.color } : undefined;
   if (lines.length === 1) {
     return (
       <text
@@ -111,6 +165,7 @@ function NodeLabel({ node }: { node: SceneNode }) {
         y={centerY}
         textAnchor="middle"
         dominantBaseline="central"
+        style={textStyle}
       >
         {node.label}
       </text>
@@ -124,6 +179,7 @@ function NodeLabel({ node }: { node: SceneNode }) {
       y={centerY}
       textAnchor="middle"
       dominantBaseline="central"
+      style={textStyle}
     >
       {lines.map((line, index) => (
         <tspan key={index} x={centerX} dy={index === 0 ? offset : lineHeight}>
@@ -140,6 +196,7 @@ interface NodeViewProps {
   hovered: boolean;
   dragging: boolean;
   onPointerDown: (event: ReactPointerEvent<SVGGElement>, id: string) => void;
+  onDoubleClick: (id: string) => void;
   onPointerEnter: (id: string) => void;
   onPointerLeave: (id: string) => void;
 }
@@ -150,6 +207,7 @@ export const NodeView = memo(function NodeView({
   hovered,
   dragging,
   onPointerDown,
+  onDoubleClick,
   onPointerEnter,
   onPointerLeave,
 }: NodeViewProps) {
@@ -174,10 +232,20 @@ export const NodeView = memo(function NodeView({
       data-node-id={node.id}
       transform={`translate(${node.x} ${node.y})`}
       onPointerDown={(event) => onPointerDown(event, node.id)}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        onDoubleClick(node.id);
+      }}
       onPointerEnter={() => onPointerEnter(node.id)}
       onPointerLeave={() => onPointerLeave(node.id)}
     >
-      <ShapeGeometry shape={node.shape} width={node.width} height={node.height} />
+      <ShapeGeometry
+        shape={node.shape}
+        width={node.width}
+        height={node.height}
+        fill={node.styles.fill}
+        stroke={node.styles.stroke}
+      />
       <NodeLabel node={node} />
       {selected && (
         <rect

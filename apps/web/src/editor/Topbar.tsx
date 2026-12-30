@@ -43,6 +43,10 @@ interface TopbarProps {
   onMoveActive: () => void;
   onShowActiveInFiles: () => void;
   onDeleteActive: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 export function Topbar({
@@ -67,6 +71,10 @@ export function Topbar({
   onMoveActive,
   onShowActiveInFiles,
   onDeleteActive,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: TopbarProps) {
   const overflowButtonRef = useRef<HTMLButtonElement>(null);
   const [titleDraft, setTitleDraft] = useState(activeFile?.name ?? '');
@@ -210,14 +218,14 @@ export function Topbar({
       )}
 
       <div className="topbar-actions">
-        {/* TODO(ticket 05): wire undo and redo once the document history exists. */}
         <div className="topbar-undo-redo">
           <button
             type="button"
             className="icon-button"
             aria-label="Undo"
             title="Undo (Ctrl/Cmd+Z)"
-            disabled
+            disabled={!canUndo}
+            onClick={onUndo}
           >
             <Undo2 size={16} aria-hidden="true" />
           </button>
@@ -226,7 +234,8 @@ export function Topbar({
             className="icon-button"
             aria-label="Redo"
             title="Redo (Ctrl/Cmd+Shift+Z)"
-            disabled
+            disabled={!canRedo}
+            onClick={onRedo}
           >
             <Redo2 size={16} aria-hidden="true" />
           </button>

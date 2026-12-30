@@ -49,6 +49,29 @@ export interface BoardScene {
   groups: SceneGroup[];
 }
 
+export const LOCAL_ORIGIN = 'podmesh-local';
+
+export interface NodePosition {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface NodeClipboardItem {
+  dx: number;
+  dy: number;
+  label: string;
+  shape: Shape;
+  classes: string[];
+  styles: Record<string, string>;
+}
+
+export interface NodeClipboard {
+  originX: number;
+  originY: number;
+  nodes: NodeClipboardItem[];
+}
+
 const DIRECTIONS: ReadonlySet<string> = new Set(['TD', 'BT', 'LR', 'RL']);
 const SHAPES: ReadonlySet<string> = new Set([
   'rect',
@@ -148,9 +171,10 @@ export function getBoardDirection(doc: Y.Doc): Direction {
 }
 
 export function setBoardDirection(doc: Y.Doc, direction: Direction): void {
+  if (getBoardDirection(doc) === direction) return;
   doc.transact(() => {
     doc.getMap<unknown>('meta').set('direction', direction);
-  });
+  }, LOCAL_ORIGIN);
 }
 
 export function addNode(doc: Y.Doc, input: AddNodeInput): string {
@@ -172,29 +196,49 @@ export function addNode(doc: Y.Doc, input: AddNodeInput): string {
     node.set('pos', pos);
     nodes.set(id, node);
     if (!order.toArray().includes(id)) order.push([id]);
-  });
+  }, LOCAL_ORIGIN);
 
   return id;
 }
 
-export function moveNode(doc: Y.Doc, id: string, x: number, y: number): void {
-  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
-  if (!node) return;
+function setNodePosition(node: Y.Map<unknown>, x: number, y: number): void {
   const pos = node.get('pos');
-  doc.transact(() => {
-    if (pos instanceof Y.Map) {
-      pos.set('x', Math.round(x));
-      pos.set('y', Math.round(y));
-    } else {
-      const next = new Y.Map<number>();
-      next.set('x', Math.round(x));
-      next.set('y', Math.round(y));
-      node.set('pos', next);
-    }
-  });
+  if (pos instanceof Y.Map) {
+    pos.set('x', Math.round(x));
+    pos.set('y', Math.round(y));
+  } else {
+    const next = new Y.Map<number>();
+    next.set('x', Math.round(x));
+    next.set('y', Math.round(y));
+    node.set('pos', next);
+  }
 }
 
-export function removeNode(doc: Y.Doc, id: string): void {
+export function moveNodes(doc: Y.Doc, positions: readonly NodePosition[]): void {
+  if (positions.length === 0) return;
+  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+  doc.transact(() => {
+    for (const position of positions) {
+      const node = nodes.get(position.id);
+      if (node) setNodePosition(node, position.x, position.y);
+    }
+  }, LOCAL_ORIGIN);
+}
+
+export function moveNode(doc: Y.Doc, id: string, x: number, y: number): void {
+  moveNodes(doc, [{ id, x, y }]);
+}
+
+function removeIdFromYArray(array: Y.Array<string>, id: string): void {
+  const ids = array.toArray();
+  for (let index = ids.length - 1; index >= 0; index -= 1) {
+    if (ids[index] === id) array.delete(index, 1);
+  }
+}
+
+export function removeNodes(doc: Y.Doc, ids: readonly string[]): void {
+  const targetIds = new Set(ids);
+  if (targetIds.size === 0) return;
   const nodes = doc.getMap<Y.Map<unknown>>('nodes');
   const nodeOrder = doc.getArray<string>('nodeOrder');
   const edges = doc.getMap<Y.Map<unknown>>('edges');
@@ -202,35 +246,94 @@ export function removeNode(doc: Y.Doc, id: string): void {
   const groups = doc.getMap<Y.Map<unknown>>('groups');
 
   doc.transact(() => {
-    nodes.delete(id);
-    const order = nodeOrder.toArray();
-    for (let index = order.length - 1; index >= 0; index -= 1) {
-      if (order[index] === id) nodeOrder.delete(index, 1);
+    for (const id of targetIds) {
+      nodes.delete(id);
+      removeIdFromYArray(nodeOrder, id);
     }
 
     const removedEdges: string[] = [];
     for (const [edgeId, edge] of edges.entries()) {
-      if (readString(edge, 'from') === id || readString(edge, 'to') === id) {
+      if (targetIds.has(readString(edge, 'from')) || targetIds.has(readString(edge, 'to'))) {
         removedEdges.push(edgeId);
       }
     }
     for (const edgeId of removedEdges) {
       edges.delete(edgeId);
-      const ids = edgeOrder.toArray();
-      for (let index = ids.length - 1; index >= 0; index -= 1) {
-        if (ids[index] === edgeId) edgeOrder.delete(index, 1);
-      }
+      removeIdFromYArray(edgeOrder, edgeId);
     }
 
     for (const group of groups.values()) {
       const members = group.get('nodes');
       if (!(members instanceof Y.Array)) continue;
-      const ids = members.toArray();
-      for (let index = ids.length - 1; index >= 0; index -= 1) {
-        if (ids[index] === id) members.delete(index, 1);
-      }
+      for (const id of targetIds) removeIdFromYArray(members, id);
     }
-  });
+  }, LOCAL_ORIGIN);
+}
+
+export function removeNode(doc: Y.Doc, id: string): void {
+  removeNodes(doc, [id]);
+}
+
+export function updateNodeLabel(doc: Y.Doc, id: string, label: string): void {
+  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
+  if (!node || readString(node, 'label') === label) return;
+  doc.transact(() => {
+    node.set('label', label);
+  }, LOCAL_ORIGIN);
+}
+
+export function updateNodeShape(doc: Y.Doc, id: string, shape: Shape): void {
+  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
+  if (!node || readShape(node.get('shape')) === shape) return;
+  doc.transact(() => {
+    node.set('shape', shape);
+  }, LOCAL_ORIGIN);
+}
+
+export function updateNodeClasses(doc: Y.Doc, id: string, classes: readonly string[]): void {
+  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
+  if (!node) return;
+  const next = classes.map((item) => item.trim()).filter((item) => item.length > 0);
+  const current = readStringArray(node.get('classes'));
+  if (current.length === next.length && current.every((item, index) => item === next[index])) {
+    return;
+  }
+  doc.transact(() => {
+    const existing = node.get('classes');
+    if (existing instanceof Y.Array) {
+      existing.delete(0, existing.length);
+      existing.push(next);
+    } else {
+      const created = new Y.Array<string>();
+      created.push(next);
+      node.set('classes', created);
+    }
+  }, LOCAL_ORIGIN);
+}
+
+export function setNodeStyle(doc: Y.Doc, id: string, key: string, value: string): void {
+  if (key.length === 0) return;
+  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
+  if (!node) return;
+  const trimmed = value.trim();
+  const current = readStringMap(node.get('styles'));
+  const currentValue = current[key] ?? '';
+  if (currentValue === trimmed) return;
+  doc.transact(() => {
+    const existing = node.get('styles');
+    let styles: Y.Map<string>;
+    if (existing instanceof Y.Map) {
+      styles = existing as Y.Map<string>;
+    } else {
+      styles = new Y.Map<string>();
+      node.set('styles', styles);
+    }
+    if (trimmed.length === 0) {
+      styles.delete(key);
+    } else {
+      styles.set(key, trimmed);
+    }
+  }, LOCAL_ORIGIN);
 }
 
 export function addGroup(doc: Y.Doc, input: AddGroupInput): string {
@@ -249,9 +352,60 @@ export function addGroup(doc: Y.Doc, input: AddGroupInput): string {
     group.set('nodes', members);
     group.set('bounds', bounds);
     groups.set(id, group);
-  });
+  }, LOCAL_ORIGIN);
 
   return id;
+}
+
+export function copyNodes(doc: Y.Doc, ids: readonly string[]): NodeClipboard | null {
+  const idSet = new Set(ids);
+  const selected = materializeScene(doc).nodes.filter((node) => idSet.has(node.id));
+  if (selected.length === 0) return null;
+  const originX = Math.min(...selected.map((node) => node.x));
+  const originY = Math.min(...selected.map((node) => node.y));
+  return {
+    originX,
+    originY,
+    nodes: selected.map((node) => ({
+      dx: node.x - originX,
+      dy: node.y - originY,
+      label: node.label,
+      shape: node.shape,
+      classes: [...node.classes],
+      styles: { ...node.styles },
+    })),
+  };
+}
+
+export function pasteNodes(
+  doc: Y.Doc,
+  clipboard: NodeClipboard,
+  offset: { x: number; y: number } = { x: 24, y: 24 },
+): string[] {
+  if (clipboard.nodes.length === 0) return [];
+  const created: string[] = [];
+  doc.transact(() => {
+    for (const item of clipboard.nodes) {
+      const id = addNode(doc, {
+        label: item.label,
+        shape: item.shape,
+        x: clipboard.originX + item.dx + offset.x,
+        y: clipboard.originY + item.dy + offset.y,
+      });
+      if (item.classes.length > 0) updateNodeClasses(doc, id, item.classes);
+      for (const [key, value] of Object.entries(item.styles)) {
+        setNodeStyle(doc, id, key, value);
+      }
+      created.push(id);
+    }
+  }, LOCAL_ORIGIN);
+  return created;
+}
+
+export function duplicateNodes(doc: Y.Doc, ids: readonly string[], offset = 24): string[] {
+  const clipboard = copyNodes(doc, ids);
+  if (!clipboard) return [];
+  return pasteNodes(doc, clipboard, { x: offset, y: offset });
 }
 
 export function materializeModel(doc: Y.Doc): BoardModel {

@@ -16,8 +16,10 @@ import {
   createBoardDoc,
   getBoardDirection,
   materializeModel,
+  removeNodes,
   setBoardDirection,
 } from './editor/document';
+import { useBoardHistory } from './editor/history';
 import type { PaletteShape } from './editor/shapes';
 import { useBoardScene } from './editor/useBoardScene';
 import {
@@ -75,10 +77,12 @@ export function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [placement, setPlacement] = useState<PlacementState | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [canvasStatus, setCanvasStatus] = useState<CanvasStatus>({
     zoom: 1,
     selectionLabel: 'No selection',
     placementLabel: null,
+    modeLabel: null,
   });
   const sidebarButtonRef = useRef<HTMLButtonElement>(null);
   const inspectorButtonRef = useRef<HTMLButtonElement>(null);
@@ -98,6 +102,16 @@ export function App() {
     docsRef.current.set(activeFile.id, activeDoc);
   }
   const scene = useBoardScene(activeDoc);
+  const history = useBoardHistory(activeDoc);
+  const selectedNodes = selectedNodeIds.flatMap((id) => {
+    const node = scene.nodes.find((candidate) => candidate.id === id);
+    return node ? [node] : [];
+  });
+  const validSelectedNodeIds = selectedNodes.map((node) => node.id);
+
+  useEffect(() => {
+    setSelectedNodeIds([]);
+  }, [activeDoc]);
 
   useEffect(() => {
     vaultRef.current = vault;
@@ -433,6 +447,12 @@ export function App() {
     showToast(`Restored "${restored?.name ?? knownName ?? node?.name ?? 'Item'}"`);
   }
 
+  function handleDeleteSelection() {
+    if (!activeDoc || validSelectedNodeIds.length === 0) return;
+    removeNodes(activeDoc, validSelectedNodeIds);
+    setSelectedNodeIds([]);
+  }
+
   function handleDeleteNode(id: string) {
     const current = vaultRef.current;
     const node = getNode(current, id);
@@ -643,6 +663,10 @@ export function App() {
         onSearchChange={setSearch}
         activeShapeId={placement?.shapeId ?? null}
         hasBoard={Boolean(activeFile)}
+        boardScene={scene}
+        boardDoc={activeDoc}
+        selectedNodeIds={validSelectedNodeIds}
+        onNodeSelectionChange={setSelectedNodeIds}
         onShapeClick={handleShapeClick}
         onShapeDragStart={handleShapeDragStart}
         onShapeDragEnd={handleShapeDragEnd}
@@ -675,6 +699,8 @@ export function App() {
       <Inspector
         activeFile={activeFile}
         folderPath={folderPath}
+        selectedNodes={selectedNodes}
+        doc={activeDoc}
         onDirectionChange={handleDirectionChange}
         onShowGridChange={handleShowGridChange}
         onShowInFiles={() => {
@@ -682,6 +708,7 @@ export function App() {
             handleShowInFiles(activeFile.id);
           }
         }}
+        onDeleteSelection={handleDeleteSelection}
         dismiss={dismiss}
       />
     );
@@ -734,6 +761,10 @@ export function App() {
               handleDeleteNode(activeFile.id);
             }
           }}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          onUndo={history.undo}
+          onRedo={history.redo}
         />
 
         {vault.openTabs.length > 0 && (
@@ -787,8 +818,12 @@ export function App() {
             showGrid={activeFile?.showGrid ?? true}
             canvasRef={canvasRef}
             placement={placement}
+            selectedIds={validSelectedNodeIds}
+            onSelectionChange={setSelectedNodeIds}
             onPlacementComplete={handlePlacementComplete}
             onStatusChange={handleCanvasStatus}
+            onUndo={history.undo}
+            onRedo={history.redo}
           />
 
           {inspectorCollapsed ? (
@@ -823,11 +858,14 @@ export function App() {
         />
 
         <footer className="statusbar">
-          <span>
-            {activeFile
-              ? (canvasStatus.placementLabel ?? canvasStatus.selectionLabel)
-              : 'No board open'}
-          </span>
+          <div className="statusbar-group">
+            <span>{activeFile ? canvasStatus.selectionLabel : 'No board open'}</span>
+            {activeFile && (canvasStatus.placementLabel ?? canvasStatus.modeLabel) && (
+              <span className="statusbar-mode">
+                {canvasStatus.placementLabel ?? canvasStatus.modeLabel}
+              </span>
+            )}
+          </div>
           <span>Zoom {Math.round(canvasStatus.zoom * 100)}%</span>
         </footer>
       </div>

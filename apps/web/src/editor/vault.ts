@@ -19,7 +19,7 @@ export interface BoardFileNode extends VaultNodeBase {
 }
 
 export type VaultNode = FolderNode | BoardFileNode;
-export type SidebarTab = 'files' | 'shapes';
+export type SidebarTab = 'files' | 'shapes' | 'outline';
 
 export interface VaultState {
   nodes: VaultNode[];

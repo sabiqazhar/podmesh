@@ -2,15 +2,26 @@ import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DragEvent as ReactDragEvent,
+  MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
   RefObject,
 } from 'react';
 import { sizeNode } from '@podmesh/model';
 import type { Doc } from 'yjs';
-import type { BoardScene } from './document';
-import { addGroup, addNode, moveNode, removeNode } from './document';
+import type { BoardScene, NodeClipboard, SceneNode } from './document';
+import {
+  addGroup,
+  addNode,
+  copyNodes,
+  duplicateNodes,
+  moveNodes,
+  pasteNodes,
+  removeNodes,
+  updateNodeLabel,
+} from './document';
 import { GroupView, NodeView, ShapeGeometry } from './NodeView';
 import { PALETTE_SHAPES, SHAPE_DRAG_MIME, type ShapeId } from './shapes';
+import { resolveEditorShortcut } from './shortcuts';
 import {
   DEFAULT_VIEWPORT,
   fitViewport,
@@ -23,6 +34,7 @@ import {
 const GRID_SIZE = 20;
 const GROUP_DEFAULT_WIDTH = 320;
 const GROUP_DEFAULT_HEIGHT = 210;
+const DEFAULT_NODE_LABEL = 'Process';
 
 export interface PlacementState {
   shapeId: ShapeId;
@@ -33,6 +45,7 @@ export interface CanvasStatus {
   zoom: number;
   selectionLabel: string;
   placementLabel: string | null;
+  modeLabel: string | null;
 }
 
 interface CanvasProps {
@@ -43,8 +56,12 @@ interface CanvasProps {
   showGrid: boolean;
   canvasRef: RefObject<HTMLElement | null>;
   placement: PlacementState | null;
+  selectedIds: string[];
+  onSelectionChange: (ids: string[]) => void;
   onPlacementComplete: () => void;
   onStatusChange: (status: CanvasStatus) => void;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 const PALETTE_BY_ID = new Map(PALETTE_SHAPES.map((shape) => [shape.id, shape]));
@@ -187,6 +204,101 @@ function PlacementGhost({ shapeId, x, y }: { shapeId: ShapeId; x: number; y: num
   );
 }
 
+function InlineLabelEditor({
+  node,
+  onCommit,
+  onCancel,
+}: {
+  node: SceneNode;
+  onCommit: (label: string) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(node.label);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const finishedRef = useRef(false);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    textarea?.focus();
+    textarea?.select();
+  }, []);
+
+  function commit() {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onCommit(draft);
+  }
+
+  function cancel() {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onCancel();
+  }
+
+  return (
+    <foreignObject
+      className="node-inline-editor"
+      x={node.x}
+      y={node.y}
+      width={node.width}
+      height={node.height}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <div className="node-inline-editor-box">
+        <textarea
+          ref={textareaRef}
+          className="node-inline-input"
+          aria-label={`Edit label for ${node.label || node.id}`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              commit();
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              cancel();
+            }
+          }}
+        />
+      </div>
+    </foreignObject>
+  );
+}
+
+function MultiSelectionBox({ nodes }: { nodes: SceneNode[] }) {
+  if (nodes.length < 2) return null;
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x);
+    minY = Math.min(minY, node.y);
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + node.height);
+  }
+  return (
+    <g className="multi-selection" aria-hidden="true">
+      <rect
+        className="multi-selection-box"
+        x={minX - 6}
+        y={minY - 6}
+        width={maxX - minX + 12}
+        height={maxY - minY + 12}
+        rx="10"
+      />
+      <text className="multi-selection-count" x={minX - 6} y={minY - 14}>
+        {nodes.length} selected
+      </text>
+    </g>
+  );
+}
+
 export function Canvas({
   hasBoard,
   scene,
@@ -195,13 +307,21 @@ export function Canvas({
   showGrid,
   canvasRef,
   placement,
+  selectedIds,
+  onSelectionChange,
   onPlacementComplete,
   onStatusChange,
+  onUndo,
+  onRedo,
 }: CanvasProps) {
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    ids: string[];
+    dx: number;
+    dy: number;
+  } | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -217,6 +337,10 @@ export function Canvas({
   placementRef.current = placement;
   const spaceHeldRef = useRef(spaceHeld);
   spaceHeldRef.current = spaceHeld;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const clipboardRef = useRef<NodeClipboard | null>(null);
+  const pasteCountRef = useRef(0);
   const handledPlacementTokenRef = useRef(0);
 
   const panSessionRef = useRef<{
@@ -235,12 +359,12 @@ export function Canvas({
     id: string;
     startX: number;
     startY: number;
-    originX: number;
-    originY: number;
-    x: number;
-    y: number;
+    origins: { id: string; x: number; y: number }[];
+    dx: number;
+    dy: number;
     moved: boolean;
     rafId: number | null;
+    collapseOnClick: boolean;
   } | null>(null);
 
   function eventToWorld(clientX: number, clientY: number) {
@@ -250,11 +374,24 @@ export function Canvas({
     return screenToWorld(viewportRef.current, { x: clientX - left, y: clientY - top });
   }
 
+  const applySelection = useCallback(
+    (ids: string[]) => {
+      selectedIdsRef.current = ids;
+      onSelectionChange(ids);
+    },
+    [onSelectionChange],
+  );
+
   const createItemAt = useCallback(
-    (shapeId: ShapeId, worldX: number, worldY: number) => {
-      if (!doc) return;
+    (
+      shapeId: ShapeId,
+      worldX: number,
+      worldY: number,
+      options: { edit?: boolean; label?: string } = {},
+    ) => {
+      if (!doc) return null;
       const item = PALETTE_BY_ID.get(shapeId);
-      if (!item) return;
+      if (!item) return null;
       if (shapeId === 'group') {
         addGroup(doc, {
           title: 'Group',
@@ -263,18 +400,21 @@ export function Canvas({
           w: GROUP_DEFAULT_WIDTH,
           h: GROUP_DEFAULT_HEIGHT,
         });
-        return;
+        return null;
       }
-      const size = sizeNode(item.label, shapeId);
+      const label = options.label ?? item.label;
+      const size = sizeNode(label, shapeId);
       const id = addNode(doc, {
-        label: item.label,
+        label,
         shape: shapeId,
         x: worldX - size.width / 2,
         y: worldY - size.height / 2,
       });
-      setSelectedId(id);
+      applySelection([id]);
+      if (options.edit) setEditingId(id);
+      return id;
     },
-    [doc],
+    [applySelection, doc],
   );
 
   useEffect(() => {
@@ -294,11 +434,17 @@ export function Canvas({
   }, [placement]);
 
   useEffect(() => {
-    setSelectedId(null);
+    setEditingId(null);
     setHoveredId(null);
     setDragPreview(null);
     setGhost(null);
   }, [doc]);
+
+  useEffect(() => {
+    if (editingId && !scene.nodes.some((node) => node.id === editingId)) {
+      setEditingId(null);
+    }
+  }, [editingId, scene.nodes]);
 
   const handleFit = useCallback(() => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -319,6 +465,64 @@ export function Canvas({
     },
     [canvasRef],
   );
+
+  const deleteSelection = useCallback(() => {
+    const currentDoc = docRef.current;
+    const ids = selectedIdsRef.current;
+    if (!currentDoc || ids.length === 0) return;
+    removeNodes(currentDoc, ids);
+    setEditingId((current) => (current && ids.includes(current) ? null : current));
+    applySelection([]);
+  }, [applySelection]);
+
+  const copySelection = useCallback(() => {
+    const currentDoc = docRef.current;
+    const ids = selectedIdsRef.current;
+    if (!currentDoc || ids.length === 0) return;
+    const clipboard = copyNodes(currentDoc, ids);
+    if (clipboard) {
+      clipboardRef.current = clipboard;
+      pasteCountRef.current = 0;
+    }
+  }, []);
+
+  const pasteClipboard = useCallback(() => {
+    const currentDoc = docRef.current;
+    const clipboard = clipboardRef.current;
+    if (!currentDoc || !clipboard) return;
+    pasteCountRef.current += 1;
+    const offset = 24 * pasteCountRef.current;
+    const created = pasteNodes(currentDoc, clipboard, { x: offset, y: offset });
+    if (created.length > 0) applySelection(created);
+  }, [applySelection]);
+
+  const duplicateSelection = useCallback(() => {
+    const currentDoc = docRef.current;
+    const ids = selectedIdsRef.current;
+    if (!currentDoc || ids.length === 0) return;
+    const created = duplicateNodes(currentDoc, ids, 24);
+    if (created.length > 0) applySelection(created);
+  }, [applySelection]);
+
+  const createNodeAndEdit = useCallback(() => {
+    const currentDoc = docRef.current;
+    if (!currentDoc) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const center = screenToWorld(viewportRef.current, {
+      x: (rect?.width ?? 0) / 2,
+      y: (rect?.height ?? 0) / 2,
+    });
+    const offset = (sceneRef.current.nodes.length % 5) * 16;
+    const size = sizeNode(DEFAULT_NODE_LABEL, 'rect');
+    const id = addNode(currentDoc, {
+      label: DEFAULT_NODE_LABEL,
+      shape: 'rect',
+      x: center.x + offset - size.width / 2,
+      y: center.y + offset - size.height / 2,
+    });
+    applySelection([id]);
+    setEditingId(id);
+  }, [applySelection, canvasRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -362,48 +566,88 @@ export function Canvas({
       if (!hasBoard || isTypingTarget(event.target)) return;
       if (
         event.target instanceof Element &&
-        event.target.closest('[role="dialog"], [inert]') !== null
+        event.target.closest('[role="dialog"], [inert], #file-tree') !== null
       ) {
         return;
       }
 
-      if (event.key === 'Escape') {
-        if (placementRef.current) onPlacementComplete();
-        setSelectedId(null);
-        setGhost(null);
-        return;
-      }
+      const action = resolveEditorShortcut(event);
+      if (!action) return;
 
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (!selectedId || !docRef.current) return;
-        event.preventDefault();
-        removeNode(docRef.current, selectedId);
-        setSelectedId(null);
-        setDragPreview(null);
-        return;
-      }
-
-      if (event.key === '0') {
-        if (event.ctrlKey || event.metaKey || (!event.altKey && !event.shiftKey)) {
+      switch (action) {
+        case 'cancel':
+          if (placementRef.current) onPlacementComplete();
+          setEditingId(null);
+          setGhost(null);
+          if (selectedIdsRef.current.length > 0) applySelection([]);
+          return;
+        case 'delete-selection':
+          if (selectedIdsRef.current.length === 0) return;
+          event.preventDefault();
+          deleteSelection();
+          return;
+        case 'undo':
+          event.preventDefault();
+          onUndo();
+          return;
+        case 'redo':
+          event.preventDefault();
+          onRedo();
+          return;
+        case 'duplicate-selection':
+          if (selectedIdsRef.current.length === 0) return;
+          event.preventDefault();
+          duplicateSelection();
+          return;
+        case 'select-all':
+          event.preventDefault();
+          applySelection(sceneRef.current.nodes.map((node) => node.id));
+          return;
+        case 'copy-selection':
+          if (selectedIdsRef.current.length === 0) return;
+          event.preventDefault();
+          copySelection();
+          return;
+        case 'paste-selection':
+          if (!clipboardRef.current) return;
+          event.preventDefault();
+          pasteClipboard();
+          return;
+        case 'zoom-in':
+          event.preventDefault();
+          zoomBy(1.2);
+          return;
+        case 'zoom-out':
+          event.preventDefault();
+          zoomBy(1 / 1.2);
+          return;
+        case 'fit':
           event.preventDefault();
           handleFit();
-        }
-        return;
-      }
-
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && (event.key === '+' || event.key === '=')) {
-        event.preventDefault();
-        zoomBy(1.2);
-      } else if (mod && (event.key === '-' || event.key === '_')) {
-        event.preventDefault();
-        zoomBy(1 / 1.2);
+          return;
+        case 'new-node':
+          event.preventDefault();
+          createNodeAndEdit();
+          return;
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleFit, hasBoard, onPlacementComplete, selectedId, zoomBy]);
+  }, [
+    applySelection,
+    copySelection,
+    createNodeAndEdit,
+    deleteSelection,
+    duplicateSelection,
+    handleFit,
+    hasBoard,
+    onPlacementComplete,
+    onRedo,
+    onUndo,
+    pasteClipboard,
+    zoomBy,
+  ]);
 
   const updateGhost = (clientX: number, clientY: number, shapeId: ShapeId) => {
     const point = eventToWorld(clientX, clientY);
@@ -413,7 +657,8 @@ export function Canvas({
   function handleCanvasPointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (!hasBoard) return;
     const target = event.target;
-    if (target instanceof Element && target.closest('.canvas-controls')) return;
+    if (target instanceof Element && target.closest('.canvas-controls, .node-inline-editor'))
+      return;
 
     if (event.button === 0 && placement && !spaceHeld) {
       event.preventDefault();
@@ -440,6 +685,28 @@ export function Canvas({
     };
   }
 
+  function handleCanvasDoubleClick(event: ReactMouseEvent<HTMLElement>) {
+    if (!hasBoard || !doc || placement || spaceHeld) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('.scene-node, .scene-group, .canvas-controls, .node-inline-editor') !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const point = eventToWorld(event.clientX, event.clientY);
+    const size = sizeNode(DEFAULT_NODE_LABEL, 'rect');
+    const id = addNode(doc, {
+      label: DEFAULT_NODE_LABEL,
+      shape: 'rect',
+      x: point.x - size.width / 2,
+      y: point.y - size.height / 2,
+    });
+    applySelection([id]);
+    setEditingId(id);
+  }
+
   const handleNodePointerDown = useCallback(
     (event: ReactPointerEvent<SVGGElement>, id: string) => {
       if (event.button === 1 || spaceHeldRef.current) return;
@@ -447,25 +714,51 @@ export function Canvas({
       event.stopPropagation();
       event.preventDefault();
       canvasRef.current?.focus();
+
+      const current = selectedIdsRef.current;
+      const modifier = event.shiftKey || event.metaKey || event.ctrlKey;
+      const collapseOnClick = !modifier && current.length > 1 && current.includes(id);
+
+      if (modifier) {
+        const next = current.includes(id)
+          ? current.filter((item) => item !== id)
+          : [...current, id];
+        applySelection(next);
+        if (!next.includes(id)) return;
+      } else if (!current.includes(id)) {
+        applySelection([id]);
+      }
+
+      const activeIds = selectedIdsRef.current;
+      const origins = sceneRef.current.nodes
+        .filter((node) => activeIds.includes(node.id))
+        .map((node) => ({ id: node.id, x: node.x, y: node.y }));
+      if (origins.length === 0) return;
+
       canvasRef.current?.setPointerCapture(event.pointerId);
-      setSelectedId(id);
-      const node = sceneRef.current.nodes.find((item) => item.id === id);
-      if (!node) return;
-      setDragPreview({ id, x: node.x, y: node.y });
       dragSessionRef.current = {
         pointerId: event.pointerId,
         id,
         startX: event.clientX,
         startY: event.clientY,
-        originX: node.x,
-        originY: node.y,
-        x: node.x,
-        y: node.y,
+        origins,
+        dx: 0,
+        dy: 0,
         moved: false,
         rafId: null,
+        collapseOnClick,
       };
     },
-    [canvasRef],
+    [applySelection, canvasRef],
+  );
+
+  const handleNodeDoubleClick = useCallback(
+    (id: string) => {
+      if (!docRef.current) return;
+      applySelection([id]);
+      setEditingId(id);
+    },
+    [applySelection],
   );
 
   const handleNodePointerEnter = useCallback((id: string) => {
@@ -480,17 +773,21 @@ export function Canvas({
     const drag = dragSessionRef.current;
     if (drag && drag.pointerId === event.pointerId) {
       const zoom = viewportRef.current.zoom;
-      const dx = (event.clientX - drag.startX) / zoom;
-      const dy = (event.clientY - drag.startY) / zoom;
-      if (!drag.moved && Math.hypot(dx * zoom, dy * zoom) < 3) return;
+      const rawDx = (event.clientX - drag.startX) / zoom;
+      const rawDy = (event.clientY - drag.startY) / zoom;
+      if (!drag.moved && Math.hypot(rawDx * zoom, rawDy * zoom) < 3) return;
       drag.moved = true;
-      drag.x = Math.round(drag.originX + dx);
-      drag.y = Math.round(drag.originY + dy);
+      drag.dx = Math.round(rawDx);
+      drag.dy = Math.round(rawDy);
       if (drag.rafId === null) {
         drag.rafId = window.requestAnimationFrame(() => {
           const current = dragSessionRef.current;
           if (!current) return;
-          setDragPreview({ id: current.id, x: current.x, y: current.y });
+          setDragPreview({
+            ids: current.origins.map((origin) => origin.id),
+            dx: current.dx,
+            dy: current.dy,
+          });
           current.rafId = null;
         });
       }
@@ -522,7 +819,16 @@ export function Canvas({
       dragSessionRef.current = null;
       setDragPreview(null);
       if (drag.moved && docRef.current) {
-        moveNode(docRef.current, drag.id, drag.x, drag.y);
+        moveNodes(
+          docRef.current,
+          drag.origins.map((origin) => ({
+            id: origin.id,
+            x: origin.x + drag.dx,
+            y: origin.y + drag.dy,
+          })),
+        );
+      } else if (drag.collapseOnClick) {
+        applySelection([drag.id]);
       }
       return;
     }
@@ -532,7 +838,7 @@ export function Canvas({
       panSessionRef.current = null;
       setPanning(false);
       if (!pan.moved && pan.button === 0 && !pan.space) {
-        setSelectedId(null);
+        applySelection([]);
       }
     }
   }
@@ -569,21 +875,36 @@ export function Canvas({
     onPlacementComplete();
   }
 
-  const selectedNode = scene.nodes.find((node) => node.id === selectedId);
-  const selectionLabel = selectedNode ? '1 node selected' : 'No selection';
+  const editingNode = editingId ? scene.nodes.find((node) => node.id === editingId) : undefined;
+  const selectedNodeSet = new Set(selectedIds);
+  const dragIds = dragPreview ? new Set(dragPreview.ids) : null;
+  const nodesForRender = scene.nodes.map((node) =>
+    dragPreview && dragIds?.has(node.id)
+      ? { ...node, x: node.x + dragPreview.dx, y: node.y + dragPreview.dy }
+      : node,
+  );
+  const selectedNodes = nodesForRender.filter((node) => selectedNodeSet.has(node.id));
+  const selectionLabel =
+    selectedNodes.length === 0
+      ? 'No selection'
+      : selectedNodes.length === 1
+        ? '1 node selected'
+        : `${selectedNodes.length} nodes selected`;
   const placementLabel = placement
     ? `Placing ${PALETTE_BY_ID.get(placement.shapeId)?.label ?? placement.shapeId} — click canvas to place, Esc to cancel`
     : null;
+  const modeLabel = panning
+    ? 'Panning'
+    : spaceHeld
+      ? 'Space held — drag to pan'
+      : editingId
+        ? 'Editing label — Enter to commit, Esc to cancel'
+        : null;
 
   useEffect(() => {
-    onStatusChange({ zoom: viewport.zoom, selectionLabel, placementLabel });
-  }, [onStatusChange, placementLabel, selectionLabel, viewport.zoom]);
+    onStatusChange({ zoom: viewport.zoom, selectionLabel, placementLabel, modeLabel });
+  }, [modeLabel, onStatusChange, placementLabel, selectionLabel, viewport.zoom]);
 
-  const nodesForRender = scene.nodes.map((node) =>
-    dragPreview && dragPreview.id === node.id
-      ? { ...node, x: dragPreview.x, y: dragPreview.y }
-      : node,
-  );
   const isEmptyBoard = scene.nodes.length === 0 && scene.groups.length === 0;
   const gridStyle =
     hasBoard && showGrid
@@ -598,6 +919,7 @@ export function Canvas({
       ref={canvasRef}
       id="board-canvas"
       className="canvas"
+      role="application"
       aria-label="Diagram canvas"
       tabIndex={hasBoard ? 0 : -1}
       data-grid={hasBoard && showGrid ? 'on' : 'off'}
@@ -610,6 +932,7 @@ export function Canvas({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={() => setGhost(null)}
+      onDoubleClick={handleCanvasDoubleClick}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -647,14 +970,31 @@ export function Canvas({
               <NodeView
                 key={node.id}
                 node={node}
-                selected={node.id === selectedId}
+                selected={selectedNodeSet.has(node.id)}
                 hovered={node.id === hoveredId}
-                dragging={dragPreview?.id === node.id}
+                dragging={Boolean(dragIds?.has(node.id))}
                 onPointerDown={handleNodePointerDown}
+                onDoubleClick={handleNodeDoubleClick}
                 onPointerEnter={handleNodePointerEnter}
                 onPointerLeave={handleNodePointerLeave}
               />
             ))}
+            <MultiSelectionBox nodes={selectedNodes} />
+            {editingNode && (
+              <InlineLabelEditor
+                key={editingNode.id}
+                node={editingNode}
+                onCommit={(label) => {
+                  if (docRef.current) updateNodeLabel(docRef.current, editingNode.id, label);
+                  setEditingId(null);
+                  canvasRef.current?.focus();
+                }}
+                onCancel={() => {
+                  setEditingId(null);
+                  canvasRef.current?.focus();
+                }}
+              />
+            )}
             {ghost && <PlacementGhost shapeId={ghost.shapeId} x={ghost.x} y={ghost.y} />}
           </g>
         </svg>

@@ -2,12 +2,19 @@ import { createRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Canvas, type PlacementState } from './Canvas';
-import { addGroup, addNode, createBoardDoc, materializeScene } from './document';
+import {
+  addGroup,
+  addNode,
+  createBoardDoc,
+  materializeScene,
+  setNodeStyle as updateNodeStyle,
+} from './document';
 import { Palette } from './Palette';
 
 function renderCanvas(
   doc: ReturnType<typeof createBoardDoc>,
   placement: PlacementState | null = null,
+  selectedIds: string[] = [],
 ) {
   return renderToStaticMarkup(
     <Canvas
@@ -18,8 +25,12 @@ function renderCanvas(
       showGrid
       canvasRef={createRef<HTMLElement>()}
       placement={placement}
+      selectedIds={selectedIds}
+      onSelectionChange={() => {}}
       onPlacementComplete={() => {}}
       onStatusChange={() => {}}
+      onUndo={() => {}}
+      onRedo={() => {}}
     />,
   );
 }
@@ -49,6 +60,32 @@ describe('diagram canvas', () => {
 
     expect(html).toContain('This board is empty');
     expect(html).toContain('Drag a shape from the Shapes tab');
+  });
+
+  it('renders a shared bounding box and count for multi-selection', () => {
+    const doc = createBoardDoc();
+    const first = addNode(doc, { label: 'First', shape: 'rect', x: 100, y: 120 });
+    const second = addNode(doc, { label: 'Second', shape: 'rect', x: 300, y: 200 });
+
+    const html = renderCanvas(doc, null, [first, second]);
+
+    expect(html).toContain('multi-selection-box');
+    expect(html).toContain('2 selected');
+    expect(html).toContain('scene-node is-selected');
+  });
+
+  it('renders node style overrides on the shape and label', () => {
+    const doc = createBoardDoc();
+    const id = addNode(doc, { label: 'Styled', shape: 'rect', x: 100, y: 120 });
+    updateNodeStyle(doc, id, 'fill', '#eef2ff');
+    updateNodeStyle(doc, id, 'stroke', '#4f46e5');
+    updateNodeStyle(doc, id, 'color', '#312e81');
+
+    const html = renderCanvas(doc, null, [id]);
+
+    expect(html).toContain('fill:#eef2ff');
+    expect(html).toContain('stroke:#4f46e5');
+    expect(html).toContain('fill:#312e81');
   });
 
   it('marks the active placement mode on the canvas and palette', () => {
