@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Shape } from '@podmesh/model';
 import type { SceneGroup, SceneNode } from './document';
+import { PORT_SIDES, type PortSide } from './edgeGeometry';
 
 export function ShapeGeometry({
   shape,
@@ -195,7 +196,15 @@ interface NodeViewProps {
   selected: boolean;
   hovered: boolean;
   dragging: boolean;
+  connectSource: boolean;
+  connectTarget: boolean;
+  connectHover: boolean;
   onPointerDown: (event: ReactPointerEvent<SVGGElement>, id: string) => void;
+  onPortPointerDown: (
+    event: ReactPointerEvent<SVGCircleElement>,
+    id: string,
+    side: PortSide,
+  ) => void;
   onDoubleClick: (id: string) => void;
   onPointerEnter: (id: string) => void;
   onPointerLeave: (id: string) => void;
@@ -206,7 +215,11 @@ export const NodeView = memo(function NodeView({
   selected,
   hovered,
   dragging,
+  connectSource,
+  connectTarget,
+  connectHover,
   onPointerDown,
+  onPortPointerDown,
   onDoubleClick,
   onPointerEnter,
   onPointerLeave,
@@ -216,15 +229,18 @@ export const NodeView = memo(function NodeView({
     selected ? 'is-selected' : '',
     hovered ? 'is-hovered' : '',
     dragging ? 'is-dragging' : '',
+    connectSource ? 'is-connect-source' : '',
+    connectTarget ? 'is-connect-target' : '',
+    connectHover ? 'is-connect-hover' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  const ports = [
-    { x: node.width / 2, y: 0 },
-    { x: node.width, y: node.height / 2 },
-    { x: node.width / 2, y: node.height },
-    { x: 0, y: node.height / 2 },
-  ];
+  const portPoints: Record<PortSide, { x: number; y: number }> = {
+    top: { x: node.width / 2, y: 0 },
+    right: { x: node.width, y: node.height / 2 },
+    bottom: { x: node.width / 2, y: node.height },
+    left: { x: 0, y: node.height / 2 },
+  };
 
   return (
     <g
@@ -259,9 +275,23 @@ export const NodeView = memo(function NodeView({
         />
       )}
       <g aria-hidden="true">
-        {ports.map((port, index) => (
-          <circle key={index} className="node-port" cx={port.x} cy={port.y} r="4" />
-        ))}
+        {PORT_SIDES.map((side) => {
+          const port = portPoints[side];
+          return (
+            <circle
+              key={side}
+              className="node-port"
+              data-port-side={side}
+              cx={port.x}
+              cy={port.y}
+              r="5"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPortPointerDown(event, node.id, side);
+              }}
+            />
+          );
+        })}
       </g>
     </g>
   );

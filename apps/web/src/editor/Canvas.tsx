@@ -6,19 +6,24 @@ import type {
   PointerEvent as ReactPointerEvent,
   RefObject,
 } from 'react';
-import { sizeNode } from '@podmesh/model';
+import { sizeNode, type BoardEdge } from '@podmesh/model';
 import type { Doc } from 'yjs';
 import type { BoardScene, NodeClipboard, SceneNode } from './document';
 import {
+  addEdge,
   addGroup,
   addNode,
   copyNodes,
   duplicateNodes,
   moveNodes,
   pasteNodes,
-  removeNodes,
+  removeSelection,
+  updateEdgeLabel,
   updateNodeLabel,
 } from './document';
+import { ConnectionPreview, EdgeEndpointHandles, EdgeView } from './EdgeView';
+import type { EdgeGeometry, PortSide, Point } from './edgeGeometry';
+import { connectionPreviewGeometry, edgeGeometry, findNodeAtPoint } from './edgeGeometry';
 import { GroupView, NodeView, ShapeGeometry } from './NodeView';
 import { PALETTE_SHAPES, SHAPE_DRAG_MIME, type ShapeId } from './shapes';
 import { resolveEditorShortcut } from './shortcuts';
@@ -57,11 +62,29 @@ interface CanvasProps {
   canvasRef: RefObject<HTMLElement | null>;
   placement: PlacementState | null;
   selectedIds: string[];
+  selectedEdgeIds: string[];
   onSelectionChange: (ids: string[]) => void;
+  onEdgeSelectionChange: (ids: string[]) => void;
   onPlacementComplete: () => void;
   onStatusChange: (status: CanvasStatus) => void;
   onUndo: () => void;
   onRedo: () => void;
+}
+
+interface ConnectingState {
+  sourceId: string;
+  sourceSide: PortSide;
+  pointer: Point;
+  targetId: string | null;
+}
+
+function selectionStatusLabel(nodeCount: number, edgeCount: number): string {
+  if (nodeCount === 0 && edgeCount === 0) return 'No selection';
+  if (edgeCount === 0) return nodeCount === 1 ? '1 node selected' : `${nodeCount} nodes selected`;
+  if (nodeCount === 0) return edgeCount === 1 ? '1 edge selected' : `${edgeCount} edges selected`;
+  const nodePart = `${nodeCount} ${nodeCount === 1 ? 'node' : 'nodes'}`;
+  const edgePart = `${edgeCount} ${edgeCount === 1 ? 'edge' : 'edges'}`;
+  return `${nodePart}, ${edgePart} selected`;
 }
 
 const PALETTE_BY_ID = new Map(PALETTE_SHAPES.map((shape) => [shape.id, shape]));
@@ -270,6 +293,77 @@ function InlineLabelEditor({
   );
 }
 
+function InlineEdgeLabelEditor({
+  geometry,
+  label,
+  onCommit,
+  onCancel,
+}: {
+  geometry: EdgeGeometry;
+  label: string;
+  onCommit: (label: string) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(label);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const finishedRef = useRef(false);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    input?.focus();
+    input?.select();
+  }, []);
+
+  function commit() {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onCommit(draft);
+  }
+
+  function cancel() {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onCancel();
+  }
+
+  const width = 180;
+  const height = 34;
+  return (
+    <foreignObject
+      className="edge-inline-editor"
+      x={geometry.midpoint.x - width / 2}
+      y={geometry.midpoint.y - height / 2}
+      width={width}
+      height={height}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <div className="edge-inline-editor-box">
+        <input
+          ref={inputRef}
+          className="edge-inline-input"
+          type="text"
+          aria-label="Edit edge label"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commit();
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              cancel();
+            }
+          }}
+        />
+      </div>
+    </foreignObject>
+  );
+}
+
 function MultiSelectionBox({ nodes }: { nodes: SceneNode[] }) {
   if (nodes.length < 2) return null;
   let minX = Number.POSITIVE_INFINITY;
@@ -308,7 +402,9 @@ export function Canvas({
   canvasRef,
   placement,
   selectedIds,
+  selectedEdgeIds,
   onSelectionChange,
+  onEdgeSelectionChange,
   onPlacementComplete,
   onStatusChange,
   onUndo,
@@ -316,6 +412,8 @@ export function Canvas({
 }: CanvasProps) {
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<ConnectingState | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<{
     ids: string[];
@@ -339,6 +437,15 @@ export function Canvas({
   spaceHeldRef.current = spaceHeld;
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
+  const selectedEdgeIdsRef = useRef(selectedEdgeIds);
+  selectedEdgeIdsRef.current = selectedEdgeIds;
+  const connectingRef = useRef<ConnectingState | null>(connecting);
+  connectingRef.current = connecting;
+  const connectSessionRef = useRef<{
+    pointerId: number;
+    sourceId: string;
+    sourceSide: PortSide;
+  } | null>(null);
   const clipboardRef = useRef<NodeClipboard | null>(null);
   const pasteCountRef = useRef(0);
   const handledPlacementTokenRef = useRef(0);
@@ -375,12 +482,19 @@ export function Canvas({
   }
 
   const applySelection = useCallback(
-    (ids: string[]) => {
+    (ids: string[], edgeIds: string[] = []) => {
       selectedIdsRef.current = ids;
+      selectedEdgeIdsRef.current = edgeIds;
       onSelectionChange(ids);
+      onEdgeSelectionChange(edgeIds);
     },
-    [onSelectionChange],
+    [onEdgeSelectionChange, onSelectionChange],
   );
+
+  const updateConnecting = useCallback((next: ConnectingState | null) => {
+    connectingRef.current = next;
+    setConnecting(next);
+  }, []);
 
   const createItemAt = useCallback(
     (
@@ -435,16 +549,32 @@ export function Canvas({
 
   useEffect(() => {
     setEditingId(null);
+    setEditingEdgeId(null);
     setHoveredId(null);
     setDragPreview(null);
     setGhost(null);
-  }, [doc]);
+    connectSessionRef.current = null;
+    updateConnecting(null);
+  }, [doc, updateConnecting]);
 
   useEffect(() => {
     if (editingId && !scene.nodes.some((node) => node.id === editingId)) {
       setEditingId(null);
     }
   }, [editingId, scene.nodes]);
+
+  useEffect(() => {
+    if (editingEdgeId && !scene.model.edges.some((edge) => edge.id === editingEdgeId)) {
+      setEditingEdgeId(null);
+    }
+  }, [editingEdgeId, scene.model.edges]);
+
+  useEffect(() => {
+    if (connecting && !scene.nodes.some((node) => node.id === connecting.sourceId)) {
+      connectSessionRef.current = null;
+      updateConnecting(null);
+    }
+  }, [connecting, scene.nodes, updateConnecting]);
 
   const handleFit = useCallback(() => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -469,10 +599,12 @@ export function Canvas({
   const deleteSelection = useCallback(() => {
     const currentDoc = docRef.current;
     const ids = selectedIdsRef.current;
-    if (!currentDoc || ids.length === 0) return;
-    removeNodes(currentDoc, ids);
+    const edgeIds = selectedEdgeIdsRef.current;
+    if (!currentDoc || (ids.length === 0 && edgeIds.length === 0)) return;
+    removeSelection(currentDoc, ids, edgeIds);
     setEditingId((current) => (current && ids.includes(current) ? null : current));
-    applySelection([]);
+    setEditingEdgeId((current) => (current && edgeIds.includes(current) ? null : current));
+    applySelection([], []);
   }, [applySelection]);
 
   const copySelection = useCallback(() => {
@@ -576,13 +708,23 @@ export function Canvas({
 
       switch (action) {
         case 'cancel':
+          if (connectSessionRef.current) {
+            connectSessionRef.current = null;
+            updateConnecting(null);
+            return;
+          }
           if (placementRef.current) onPlacementComplete();
           setEditingId(null);
+          setEditingEdgeId(null);
           setGhost(null);
-          if (selectedIdsRef.current.length > 0) applySelection([]);
+          if (selectedIdsRef.current.length > 0 || selectedEdgeIdsRef.current.length > 0) {
+            applySelection([], []);
+          }
           return;
         case 'delete-selection':
-          if (selectedIdsRef.current.length === 0) return;
+          if (selectedIdsRef.current.length === 0 && selectedEdgeIdsRef.current.length === 0) {
+            return;
+          }
           event.preventDefault();
           deleteSelection();
           return;
@@ -601,7 +743,10 @@ export function Canvas({
           return;
         case 'select-all':
           event.preventDefault();
-          applySelection(sceneRef.current.nodes.map((node) => node.id));
+          applySelection(
+            sceneRef.current.nodes.map((node) => node.id),
+            sceneRef.current.model.edges.map((edge) => edge.id),
+          );
           return;
         case 'copy-selection':
           if (selectedIdsRef.current.length === 0) return;
@@ -646,6 +791,7 @@ export function Canvas({
     onRedo,
     onUndo,
     pasteClipboard,
+    updateConnecting,
     zoomBy,
   ]);
 
@@ -657,8 +803,12 @@ export function Canvas({
   function handleCanvasPointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (!hasBoard) return;
     const target = event.target;
-    if (target instanceof Element && target.closest('.canvas-controls, .node-inline-editor'))
+    if (
+      target instanceof Element &&
+      target.closest('.canvas-controls, .node-inline-editor, .edge-inline-editor, .scene-edge')
+    ) {
       return;
+    }
 
     if (event.button === 0 && placement && !spaceHeld) {
       event.preventDefault();
@@ -690,7 +840,9 @@ export function Canvas({
     const target = event.target;
     if (
       target instanceof Element &&
-      target.closest('.scene-node, .scene-group, .canvas-controls, .node-inline-editor') !== null
+      target.closest(
+        '.scene-node, .scene-group, .scene-edge, .canvas-controls, .node-inline-editor, .edge-inline-editor',
+      ) !== null
     ) {
       return;
     }
@@ -716,6 +868,7 @@ export function Canvas({
       canvasRef.current?.focus();
 
       const current = selectedIdsRef.current;
+      const currentEdges = selectedEdgeIdsRef.current;
       const modifier = event.shiftKey || event.metaKey || event.ctrlKey;
       const collapseOnClick = !modifier && current.length > 1 && current.includes(id);
 
@@ -723,10 +876,12 @@ export function Canvas({
         const next = current.includes(id)
           ? current.filter((item) => item !== id)
           : [...current, id];
-        applySelection(next);
+        applySelection(next, currentEdges);
         if (!next.includes(id)) return;
       } else if (!current.includes(id)) {
-        applySelection([id]);
+        applySelection([id], []);
+      } else if (currentEdges.length > 0) {
+        applySelection(current, []);
       }
 
       const activeIds = selectedIdsRef.current;
@@ -755,8 +910,68 @@ export function Canvas({
   const handleNodeDoubleClick = useCallback(
     (id: string) => {
       if (!docRef.current) return;
-      applySelection([id]);
+      applySelection([id], []);
+      setEditingEdgeId(null);
       setEditingId(id);
+    },
+    [applySelection],
+  );
+
+  const handlePortPointerDown = useCallback(
+    (event: ReactPointerEvent<SVGCircleElement>, nodeId: string, side: PortSide) => {
+      if (event.button !== 0 || spaceHeldRef.current) return;
+      event.stopPropagation();
+      event.preventDefault();
+      canvasRef.current?.focus();
+      canvasRef.current?.setPointerCapture(event.pointerId);
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const pointer = screenToWorld(viewportRef.current, {
+        x: event.clientX - (rect?.left ?? 0),
+        y: event.clientY - (rect?.top ?? 0),
+      });
+      connectSessionRef.current = {
+        pointerId: event.pointerId,
+        sourceId: nodeId,
+        sourceSide: side,
+      };
+      updateConnecting({
+        sourceId: nodeId,
+        sourceSide: side,
+        pointer,
+        targetId: null,
+      });
+    },
+    [canvasRef, updateConnecting],
+  );
+
+  const handleEdgePointerDown = useCallback(
+    (event: ReactPointerEvent<SVGGElement>, edge: BoardEdge) => {
+      if (event.button === 1 || spaceHeldRef.current) return;
+      if (event.button !== 0) return;
+      event.stopPropagation();
+      event.preventDefault();
+      canvasRef.current?.focus();
+      const currentNodes = selectedIdsRef.current;
+      const currentEdges = selectedEdgeIdsRef.current;
+      const modifier = event.shiftKey || event.metaKey || event.ctrlKey;
+      if (modifier) {
+        const nextEdges = currentEdges.includes(edge.id)
+          ? currentEdges.filter((item) => item !== edge.id)
+          : [...currentEdges, edge.id];
+        applySelection(currentNodes, nextEdges);
+      } else {
+        applySelection([], [edge.id]);
+      }
+    },
+    [applySelection, canvasRef],
+  );
+
+  const handleEdgeDoubleClick = useCallback(
+    (edgeId: string) => {
+      if (!docRef.current) return;
+      applySelection([], [edgeId]);
+      setEditingId(null);
+      setEditingEdgeId(edgeId);
     },
     [applySelection],
   );
@@ -770,6 +985,19 @@ export function Canvas({
   }, []);
 
   function handlePointerMove(event: ReactPointerEvent<HTMLElement>) {
+    const connect = connectSessionRef.current;
+    if (connect && connect.pointerId === event.pointerId) {
+      const pointer = eventToWorld(event.clientX, event.clientY);
+      const target = findNodeAtPoint(sceneRef.current.nodes, pointer, connect.sourceId);
+      updateConnecting({
+        sourceId: connect.sourceId,
+        sourceSide: connect.sourceSide,
+        pointer,
+        targetId: target?.id ?? null,
+      });
+      return;
+    }
+
     const drag = dragSessionRef.current;
     if (drag && drag.pointerId === event.pointerId) {
       const zoom = viewportRef.current.zoom;
@@ -812,13 +1040,28 @@ export function Canvas({
     }
   }
 
-  function handlePointerUp(event: ReactPointerEvent<HTMLElement>) {
+  function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled = false) {
+    const connect = connectSessionRef.current;
+    if (connect && connect.pointerId === event.pointerId) {
+      connectSessionRef.current = null;
+      const current = connectingRef.current;
+      updateConnecting(null);
+      if (!cancelled && current?.targetId && docRef.current) {
+        const edgeId = addEdge(docRef.current, {
+          from: current.sourceId,
+          to: current.targetId,
+        });
+        if (edgeId) applySelection([], [edgeId]);
+      }
+      return;
+    }
+
     const drag = dragSessionRef.current;
     if (drag && drag.pointerId === event.pointerId) {
       if (drag.rafId !== null) window.cancelAnimationFrame(drag.rafId);
       dragSessionRef.current = null;
       setDragPreview(null);
-      if (drag.moved && docRef.current) {
+      if (!cancelled && drag.moved && docRef.current) {
         moveNodes(
           docRef.current,
           drag.origins.map((origin) => ({
@@ -827,8 +1070,8 @@ export function Canvas({
             y: origin.y + drag.dy,
           })),
         );
-      } else if (drag.collapseOnClick) {
-        applySelection([drag.id]);
+      } else if (!cancelled && drag.collapseOnClick) {
+        applySelection([drag.id], []);
       }
       return;
     }
@@ -837,8 +1080,8 @@ export function Canvas({
     if (pan && pan.pointerId === event.pointerId) {
       panSessionRef.current = null;
       setPanning(false);
-      if (!pan.moved && pan.button === 0 && !pan.space) {
-        applySelection([]);
+      if (!cancelled && !pan.moved && pan.button === 0 && !pan.space) {
+        applySelection([], []);
       }
     }
   }
@@ -877,19 +1120,37 @@ export function Canvas({
 
   const editingNode = editingId ? scene.nodes.find((node) => node.id === editingId) : undefined;
   const selectedNodeSet = new Set(selectedIds);
+  const selectedEdgeSet = new Set(selectedEdgeIds);
   const dragIds = dragPreview ? new Set(dragPreview.ids) : null;
   const nodesForRender = scene.nodes.map((node) =>
     dragPreview && dragIds?.has(node.id)
       ? { ...node, x: node.x + dragPreview.dx, y: node.y + dragPreview.dy }
       : node,
   );
+  const renderNodeById = new Map(nodesForRender.map((node) => [node.id, node]));
+  const edgeEntries = scene.model.edges.flatMap((edge) => {
+    const source = renderNodeById.get(edge.from);
+    const target = renderNodeById.get(edge.to);
+    if (!source || !target) return [];
+    return [{ edge, geometry: edgeGeometry(source, target) }];
+  });
+  const selectedEdgeEntries = edgeEntries.filter(({ edge }) => selectedEdgeSet.has(edge.id));
+  const editingEdgeEntry = editingEdgeId
+    ? edgeEntries.find(({ edge }) => edge.id === editingEdgeId)
+    : undefined;
   const selectedNodes = nodesForRender.filter((node) => selectedNodeSet.has(node.id));
-  const selectionLabel =
-    selectedNodes.length === 0
-      ? 'No selection'
-      : selectedNodes.length === 1
-        ? '1 node selected'
-        : `${selectedNodes.length} nodes selected`;
+  const selectionLabel = selectionStatusLabel(selectedNodes.length, selectedEdgeEntries.length);
+  const connectingSource = connecting ? renderNodeById.get(connecting.sourceId) : undefined;
+  const connectingTarget =
+    connecting?.targetId !== null && connecting?.targetId !== undefined
+      ? renderNodeById.get(connecting.targetId)
+      : undefined;
+  const connectingGeometry =
+    connecting && connectingSource
+      ? connectingTarget
+        ? edgeGeometry(connectingSource, connectingTarget)
+        : connectionPreviewGeometry(connectingSource, connecting.sourceSide, connecting.pointer)
+      : null;
   const placementLabel = placement
     ? `Placing ${PALETTE_BY_ID.get(placement.shapeId)?.label ?? placement.shapeId} — click canvas to place, Esc to cancel`
     : null;
@@ -897,9 +1158,11 @@ export function Canvas({
     ? 'Panning'
     : spaceHeld
       ? 'Space held — drag to pan'
-      : editingId
-        ? 'Editing label — Enter to commit, Esc to cancel'
-        : null;
+      : connecting
+        ? 'Connecting — drop on a node, Esc to cancel'
+        : editingId || editingEdgeId
+          ? 'Editing label — Enter to commit, Esc to cancel'
+          : null;
 
   useEffect(() => {
     onStatusChange({ zoom: viewport.zoom, selectionLabel, placementLabel, modeLabel });
@@ -925,12 +1188,13 @@ export function Canvas({
       data-grid={hasBoard && showGrid ? 'on' : 'off'}
       data-pan={panning ? 'active' : spaceHeld ? 'ready' : 'idle'}
       data-placement={placement ? 'active' : 'idle'}
+      data-connecting={connecting ? 'active' : 'idle'}
       data-drop={dropActive ? 'active' : 'idle'}
       style={gridStyle}
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerUp={(event) => handlePointerUp(event)}
+      onPointerCancel={(event) => handlePointerUp(event, true)}
       onPointerLeave={() => setGhost(null)}
       onDoubleClick={handleCanvasDoubleClick}
       onDragOver={handleDragOver}
@@ -966,6 +1230,16 @@ export function Canvas({
             {scene.groups.map((group) => (
               <GroupView key={group.id} group={group} />
             ))}
+            {edgeEntries.map(({ edge, geometry }) => (
+              <EdgeView
+                key={edge.id}
+                edge={edge}
+                geometry={geometry}
+                selected={selectedEdgeSet.has(edge.id)}
+                onPointerDown={handleEdgePointerDown}
+                onDoubleClick={handleEdgeDoubleClick}
+              />
+            ))}
             {nodesForRender.map((node) => (
               <NodeView
                 key={node.id}
@@ -973,12 +1247,20 @@ export function Canvas({
                 selected={selectedNodeSet.has(node.id)}
                 hovered={node.id === hoveredId}
                 dragging={Boolean(dragIds?.has(node.id))}
+                connectSource={connecting?.sourceId === node.id}
+                connectTarget={Boolean(connecting && connecting.sourceId !== node.id)}
+                connectHover={Boolean(connecting && connecting.targetId === node.id)}
                 onPointerDown={handleNodePointerDown}
+                onPortPointerDown={handlePortPointerDown}
                 onDoubleClick={handleNodeDoubleClick}
                 onPointerEnter={handleNodePointerEnter}
                 onPointerLeave={handleNodePointerLeave}
               />
             ))}
+            {selectedEdgeEntries.map(({ edge, geometry }) => (
+              <EdgeEndpointHandles key={edge.id} edgeId={edge.id} geometry={geometry} />
+            ))}
+            {connectingGeometry && <ConnectionPreview geometry={connectingGeometry} />}
             <MultiSelectionBox nodes={selectedNodes} />
             {editingNode && (
               <InlineLabelEditor
@@ -991,6 +1273,24 @@ export function Canvas({
                 }}
                 onCancel={() => {
                   setEditingId(null);
+                  canvasRef.current?.focus();
+                }}
+              />
+            )}
+            {editingEdgeEntry && (
+              <InlineEdgeLabelEditor
+                key={editingEdgeEntry.edge.id}
+                geometry={editingEdgeEntry.geometry}
+                label={editingEdgeEntry.edge.label}
+                onCommit={(label) => {
+                  if (docRef.current) {
+                    updateEdgeLabel(docRef.current, editingEdgeEntry.edge.id, label);
+                  }
+                  setEditingEdgeId(null);
+                  canvasRef.current?.focus();
+                }}
+                onCancel={() => {
+                  setEditingEdgeId(null);
                   canvasRef.current?.focus();
                 }}
               />

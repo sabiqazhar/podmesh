@@ -1,6 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { addNode, createBoardDoc, materializeScene } from './document';
+import {
+  addEdge,
+  addNode,
+  createBoardDoc,
+  materializeModel,
+  materializeScene,
+  updateEdgeLabel,
+} from './document';
 import { Inspector } from './Inspector';
 import type { BoardFileNode } from './vault';
 
@@ -29,6 +36,7 @@ describe('inspector panel', () => {
         activeFile={activeFile}
         folderPath="Vault root"
         selectedNodes={[]}
+        selectedEdges={[]}
         doc={doc}
         onDirectionChange={() => {}}
         onShowGridChange={() => {}}
@@ -54,6 +62,7 @@ describe('inspector panel', () => {
         activeFile={activeFile}
         folderPath="Vault root"
         selectedNodes={[node]}
+        selectedEdges={[]}
         doc={doc}
         onDirectionChange={() => {}}
         onShowGridChange={() => {}}
@@ -76,5 +85,46 @@ describe('inspector panel', () => {
     expect(html).toContain('Delete node');
     expect(html).not.toContain('Diagram direction');
     expect(id).toBe('N1');
+  });
+
+  it('shows Edge properties with label, arrow, stroke, swap, advanced color, and delete', () => {
+    const doc = createBoardDoc();
+    const source = addNode(doc, { label: 'Source', shape: 'rect', x: 0, y: 0 });
+    const target = addNode(doc, { label: 'Target', shape: 'rect', x: 240, y: 100 });
+    const edgeId = addEdge(doc, { from: source, to: target })!;
+    updateEdgeLabel(doc, edgeId, 'Retry');
+    const edge = materializeModel(doc).edges[0]!;
+    const html = renderToStaticMarkup(
+      <Inspector
+        activeFile={activeFile}
+        folderPath="Vault root"
+        selectedNodes={[]}
+        selectedEdges={[edge]}
+        doc={doc}
+        onDirectionChange={() => {}}
+        onShowGridChange={() => {}}
+        onShowInFiles={() => {}}
+        onDeleteSelection={() => {}}
+        dismiss={dismiss}
+      />,
+    );
+
+    expect(html).toContain('>Edge<');
+    expect(html).toContain('value="Retry"');
+    expect(html).toContain('Arrow ends');
+    expect(html).toContain('>Arrow<');
+    expect(html).toContain('>Open line<');
+    expect(html).toContain('>Double arrow<');
+    expect(html).toContain('Stroke style');
+    expect(html).toContain('>Solid<');
+    expect(html).toContain('>Dotted<');
+    expect(html).toContain('>Thick<');
+    expect(html).toContain('Advanced styles');
+    expect(html).toContain('Line color');
+    expect(html).toContain('Swap direction');
+    expect(html).toContain('inspector-danger');
+    expect(html).toContain('Delete edge');
+    expect(html).not.toContain('Delete node');
+    expect(html).not.toContain('Diagram direction');
   });
 });

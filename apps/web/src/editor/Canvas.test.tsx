@@ -3,11 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Canvas, type PlacementState } from './Canvas';
 import {
+  addEdge,
   addGroup,
   addNode,
   createBoardDoc,
   materializeScene,
+  setEdgeStyle,
   setNodeStyle as updateNodeStyle,
+  updateEdgeArrow,
+  updateEdgeLabel,
+  updateEdgeStroke,
 } from './document';
 import { Palette } from './Palette';
 
@@ -15,6 +20,7 @@ function renderCanvas(
   doc: ReturnType<typeof createBoardDoc>,
   placement: PlacementState | null = null,
   selectedIds: string[] = [],
+  selectedEdgeIds: string[] = [],
 ) {
   return renderToStaticMarkup(
     <Canvas
@@ -26,7 +32,9 @@ function renderCanvas(
       canvasRef={createRef<HTMLElement>()}
       placement={placement}
       selectedIds={selectedIds}
+      selectedEdgeIds={selectedEdgeIds}
       onSelectionChange={() => {}}
+      onEdgeSelectionChange={() => {}}
       onPlacementComplete={() => {}}
       onStatusChange={() => {}}
       onUndo={() => {}}
@@ -46,6 +54,10 @@ describe('diagram canvas', () => {
     expect(html).toContain('data-node-id="N1"');
     expect(html).toContain('Process');
     expect(html).toContain('node-port');
+    expect(html).toContain('data-port-side="top"');
+    expect(html).toContain('data-port-side="right"');
+    expect(html).toContain('data-port-side="bottom"');
+    expect(html).toContain('data-port-side="left"');
     expect(html).toContain('data-group-id="g1"');
     expect(html).toContain('Service');
     expect(html).toContain('aria-label="Zoom in"');
@@ -86,6 +98,43 @@ describe('diagram canvas', () => {
     expect(html).toContain('fill:#eef2ff');
     expect(html).toContain('stroke:#4f46e5');
     expect(html).toContain('fill:#312e81');
+  });
+
+  it('renders edges with routing, labels, arrowheads, stroke classes, and selected endpoints', () => {
+    const doc = createBoardDoc();
+    const source = addNode(doc, { label: 'Source', shape: 'rect', x: 0, y: 0 });
+    const target = addNode(doc, { label: 'Target', shape: 'rect', x: 240, y: 100 });
+    const edgeId = addEdge(doc, { from: source, to: target })!;
+    updateEdgeLabel(doc, edgeId, 'Retry');
+    updateEdgeArrow(doc, edgeId, 'double_arrow_point');
+    updateEdgeStroke(doc, edgeId, 'dotted');
+    setEdgeStyle(doc, edgeId, 'stroke', '#4f46e5');
+
+    const html = renderCanvas(doc, null, [], [edgeId]);
+
+    expect(html).toContain('data-edge-id="e1"');
+    expect(html).toContain('scene-edge is-selected stroke-dotted');
+    expect(html).toContain('data-arrow="double_arrow_point"');
+    expect(html).toContain('data-stroke="dotted"');
+    expect(html).toContain('edge-label-halo');
+    expect(html).toContain('edge-label');
+    expect(html).toContain('Retry');
+    expect(html).toContain('--edge-color:#4f46e5');
+    expect(html).toContain('edge-endpoint-handle');
+    expect(html.match(/edge-arrowhead/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('renders open-line edges without arrowheads', () => {
+    const doc = createBoardDoc();
+    const source = addNode(doc, { label: 'Source', shape: 'rect', x: 0, y: 0 });
+    const target = addNode(doc, { label: 'Target', shape: 'rect', x: 0, y: 200 });
+    const edgeId = addEdge(doc, { from: source, to: target })!;
+    updateEdgeArrow(doc, edgeId, 'arrow_open');
+
+    const html = renderCanvas(doc);
+
+    expect(html).toContain('data-edge-id="e1"');
+    expect(html).not.toContain('edge-arrowhead');
   });
 
   it('marks the active placement mode on the canvas and palette', () => {

@@ -20,6 +20,15 @@ export interface AddNodeInput {
   y: number;
 }
 
+export interface AddEdgeInput {
+  id?: string;
+  from: string;
+  to: string;
+  label?: string;
+  arrow?: Arrow;
+  stroke?: Stroke;
+}
+
 export interface AddGroupInput {
   id?: string;
   title: string;
@@ -274,6 +283,91 @@ export function removeNode(doc: Y.Doc, id: string): void {
   removeNodes(doc, [id]);
 }
 
+export function addEdge(doc: Y.Doc, input: AddEdgeInput): string | null {
+  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+  if (!nodes.has(input.from) || !nodes.has(input.to)) return null;
+  const edges = doc.getMap<Y.Map<unknown>>('edges');
+  const order = doc.getArray<string>('edgeOrder');
+  const id = input.id ?? nextPrefixedId('e', edges.keys());
+
+  doc.transact(() => {
+    const edge = new Y.Map<unknown>();
+    const styles = new Y.Map<string>();
+    edge.set('from', input.from);
+    edge.set('to', input.to);
+    edge.set('arrow', input.arrow ?? 'arrow_point');
+    edge.set('stroke', input.stroke ?? 'normal');
+    edge.set('label', input.label ?? '');
+    edge.set('styles', styles);
+    edges.set(id, edge);
+    if (!order.toArray().includes(id)) order.push([id]);
+  }, LOCAL_ORIGIN);
+
+  return id;
+}
+
+export function removeEdges(doc: Y.Doc, ids: readonly string[]): void {
+  const targetIds = new Set(ids);
+  if (targetIds.size === 0) return;
+  const edges = doc.getMap<Y.Map<unknown>>('edges');
+  const order = doc.getArray<string>('edgeOrder');
+
+  doc.transact(() => {
+    for (const id of targetIds) {
+      edges.delete(id);
+      removeIdFromYArray(order, id);
+    }
+  }, LOCAL_ORIGIN);
+}
+
+export function removeSelection(
+  doc: Y.Doc,
+  nodeIds: readonly string[],
+  edgeIds: readonly string[],
+): void {
+  if (nodeIds.length === 0 && edgeIds.length === 0) return;
+  doc.transact(() => {
+    if (nodeIds.length > 0) removeNodes(doc, nodeIds);
+    if (edgeIds.length > 0) removeEdges(doc, edgeIds);
+  }, LOCAL_ORIGIN);
+}
+
+export function updateEdgeLabel(doc: Y.Doc, id: string, label: string): void {
+  const edge = doc.getMap<Y.Map<unknown>>('edges').get(id);
+  if (!edge || readString(edge, 'label') === label) return;
+  doc.transact(() => {
+    edge.set('label', label);
+  }, LOCAL_ORIGIN);
+}
+
+export function updateEdgeArrow(doc: Y.Doc, id: string, arrow: Arrow): void {
+  const edge = doc.getMap<Y.Map<unknown>>('edges').get(id);
+  if (!edge || readArrow(edge.get('arrow')) === arrow) return;
+  doc.transact(() => {
+    edge.set('arrow', arrow);
+  }, LOCAL_ORIGIN);
+}
+
+export function updateEdgeStroke(doc: Y.Doc, id: string, stroke: Stroke): void {
+  const edge = doc.getMap<Y.Map<unknown>>('edges').get(id);
+  if (!edge || readStroke(edge.get('stroke')) === stroke) return;
+  doc.transact(() => {
+    edge.set('stroke', stroke);
+  }, LOCAL_ORIGIN);
+}
+
+export function swapEdgeDirection(doc: Y.Doc, id: string): void {
+  const edge = doc.getMap<Y.Map<unknown>>('edges').get(id);
+  if (!edge) return;
+  const from = readString(edge, 'from');
+  const to = readString(edge, 'to');
+  if (from === to) return;
+  doc.transact(() => {
+    edge.set('from', to);
+    edge.set('to', from);
+  }, LOCAL_ORIGIN);
+}
+
 export function updateNodeLabel(doc: Y.Doc, id: string, label: string): void {
   const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
   if (!node || readString(node, 'label') === label) return;
@@ -311,22 +405,20 @@ export function updateNodeClasses(doc: Y.Doc, id: string, classes: readonly stri
   }, LOCAL_ORIGIN);
 }
 
-export function setNodeStyle(doc: Y.Doc, id: string, key: string, value: string): void {
+function setStyleEntry(doc: Y.Doc, target: Y.Map<unknown>, key: string, value: string): void {
   if (key.length === 0) return;
-  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
-  if (!node) return;
   const trimmed = value.trim();
-  const current = readStringMap(node.get('styles'));
+  const current = readStringMap(target.get('styles'));
   const currentValue = current[key] ?? '';
   if (currentValue === trimmed) return;
   doc.transact(() => {
-    const existing = node.get('styles');
+    const existing = target.get('styles');
     let styles: Y.Map<string>;
     if (existing instanceof Y.Map) {
       styles = existing as Y.Map<string>;
     } else {
       styles = new Y.Map<string>();
-      node.set('styles', styles);
+      target.set('styles', styles);
     }
     if (trimmed.length === 0) {
       styles.delete(key);
@@ -334,6 +426,18 @@ export function setNodeStyle(doc: Y.Doc, id: string, key: string, value: string)
       styles.set(key, trimmed);
     }
   }, LOCAL_ORIGIN);
+}
+
+export function setNodeStyle(doc: Y.Doc, id: string, key: string, value: string): void {
+  const node = doc.getMap<Y.Map<unknown>>('nodes').get(id);
+  if (!node) return;
+  setStyleEntry(doc, node, key, value);
+}
+
+export function setEdgeStyle(doc: Y.Doc, id: string, key: string, value: string): void {
+  const edge = doc.getMap<Y.Map<unknown>>('edges').get(id);
+  if (!edge) return;
+  setStyleEntry(doc, edge, key, value);
 }
 
 export function addGroup(doc: Y.Doc, input: AddGroupInput): string {

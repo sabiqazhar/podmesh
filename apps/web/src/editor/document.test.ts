@@ -1,5 +1,7 @@
+import { serializeMermaid } from '@podmesh/model';
 import { describe, expect, it } from 'vitest';
 import {
+  addEdge,
   addGroup,
   addNode,
   copyNodes,
@@ -11,10 +13,17 @@ import {
   moveNode,
   moveNodes,
   pasteNodes,
+  removeEdges,
   removeNode,
   removeNodes,
+  removeSelection,
   setBoardDirection,
+  setEdgeStyle,
   setNodeStyle,
+  swapEdgeDirection,
+  updateEdgeArrow,
+  updateEdgeLabel,
+  updateEdgeStroke,
   updateNodeClasses,
   updateNodeLabel,
   updateNodeShape,
@@ -124,6 +133,65 @@ describe('board editing operations', () => {
       classes: ['primary', 'danger'],
       styles: { fill: '#eef2ff' },
     });
+  });
+
+  it('adds, edits, swaps, styles, and removes edges in local transactions', () => {
+    const doc = createBoardDoc();
+    const source = addNode(doc, { label: 'Source', shape: 'rect', x: 0, y: 0 });
+    const target = addNode(doc, { label: 'Target', shape: 'rect', x: 240, y: 100 });
+
+    const edgeId = addEdge(doc, { from: source, to: target });
+    expect(edgeId).toBe('e1');
+    expect(addEdge(doc, { from: source, to: 'missing' })).toBeNull();
+    expect(materializeModel(doc).edges).toEqual([
+      {
+        id: 'e1',
+        from: source,
+        to: target,
+        arrow: 'arrow_point',
+        stroke: 'normal',
+        label: '',
+      },
+    ]);
+
+    updateEdgeLabel(doc, edgeId!, ' Retry ');
+    updateEdgeArrow(doc, edgeId!, 'double_arrow_point');
+    updateEdgeStroke(doc, edgeId!, 'dotted');
+    setEdgeStyle(doc, edgeId!, 'stroke', ' #4f46e5 ');
+
+    expect(materializeModel(doc).edges[0]).toMatchObject({
+      label: ' Retry ',
+      arrow: 'double_arrow_point',
+      stroke: 'dotted',
+      styles: { stroke: '#4f46e5' },
+    });
+    expect(serializeMermaid(materializeModel(doc)).text).toContain(
+      'N1 <-.->|" Retry "| N2\nlinkStyle 0 stroke:#4f46e5',
+    );
+
+    swapEdgeDirection(doc, edgeId!);
+    expect(materializeModel(doc).edges[0]).toMatchObject({ from: target, to: source });
+
+    setEdgeStyle(doc, edgeId!, 'stroke', '');
+    expect(materializeModel(doc).edges[0]?.styles).toBeUndefined();
+
+    removeEdges(doc, [edgeId!]);
+    expect(materializeModel(doc).edges).toEqual([]);
+  });
+
+  it('removes selected nodes and edges in one transaction', () => {
+    const doc = createBoardDoc();
+    const source = addNode(doc, { label: 'Source', shape: 'rect', x: 0, y: 0 });
+    const target = addNode(doc, { label: 'Target', shape: 'rect', x: 240, y: 100 });
+    const firstEdge = addEdge(doc, { from: source, to: target })!;
+    const secondEdge = addEdge(doc, { from: target, to: source })!;
+
+    removeSelection(doc, [source], [secondEdge]);
+
+    expect(materializeModel(doc).nodes.map((node) => node.id)).toEqual([target]);
+    expect(materializeModel(doc).edges).toEqual([]);
+    expect(firstEdge).toBe('e1');
+    expect(secondEdge).toBe('e2');
   });
 
   it('moves multiple nodes in one transaction', () => {

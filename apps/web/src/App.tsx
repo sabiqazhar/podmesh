@@ -16,7 +16,7 @@ import {
   createBoardDoc,
   getBoardDirection,
   materializeModel,
-  removeNodes,
+  removeSelection,
   setBoardDirection,
 } from './editor/document';
 import { useBoardHistory } from './editor/history';
@@ -78,6 +78,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState('');
   const [placement, setPlacement] = useState<PlacementState | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [canvasStatus, setCanvasStatus] = useState<CanvasStatus>({
     zoom: 1,
     selectionLabel: 'No selection',
@@ -108,9 +109,15 @@ export function App() {
     return node ? [node] : [];
   });
   const validSelectedNodeIds = selectedNodes.map((node) => node.id);
+  const selectedEdges = selectedEdgeIds.flatMap((id) => {
+    const edge = scene.model.edges.find((candidate) => candidate.id === id);
+    return edge ? [edge] : [];
+  });
+  const validSelectedEdgeIds = selectedEdges.map((edge) => edge.id);
 
   useEffect(() => {
     setSelectedNodeIds([]);
+    setSelectedEdgeIds([]);
   }, [activeDoc]);
 
   useEffect(() => {
@@ -448,9 +455,17 @@ export function App() {
   }
 
   function handleDeleteSelection() {
-    if (!activeDoc || validSelectedNodeIds.length === 0) return;
-    removeNodes(activeDoc, validSelectedNodeIds);
+    if (!activeDoc || (validSelectedNodeIds.length === 0 && validSelectedEdgeIds.length === 0)) {
+      return;
+    }
+    removeSelection(activeDoc, validSelectedNodeIds, validSelectedEdgeIds);
     setSelectedNodeIds([]);
+    setSelectedEdgeIds([]);
+  }
+
+  function handleNodeSelectionChange(ids: string[]) {
+    setSelectedNodeIds(ids);
+    setSelectedEdgeIds([]);
   }
 
   function handleDeleteNode(id: string) {
@@ -666,7 +681,7 @@ export function App() {
         boardScene={scene}
         boardDoc={activeDoc}
         selectedNodeIds={validSelectedNodeIds}
-        onNodeSelectionChange={setSelectedNodeIds}
+        onNodeSelectionChange={handleNodeSelectionChange}
         onShapeClick={handleShapeClick}
         onShapeDragStart={handleShapeDragStart}
         onShapeDragEnd={handleShapeDragEnd}
@@ -700,6 +715,7 @@ export function App() {
         activeFile={activeFile}
         folderPath={folderPath}
         selectedNodes={selectedNodes}
+        selectedEdges={selectedEdges}
         doc={activeDoc}
         onDirectionChange={handleDirectionChange}
         onShowGridChange={handleShowGridChange}
@@ -819,7 +835,9 @@ export function App() {
             canvasRef={canvasRef}
             placement={placement}
             selectedIds={validSelectedNodeIds}
+            selectedEdgeIds={validSelectedEdgeIds}
             onSelectionChange={setSelectedNodeIds}
+            onEdgeSelectionChange={setSelectedEdgeIds}
             onPlacementComplete={handlePlacementComplete}
             onStatusChange={handleCanvasStatus}
             onUndo={history.undo}

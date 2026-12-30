@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Hovering or selecting a node shows 4 ports (top, right, bottom, left); dragging from a port shows a live preview and highlights valid targets; dropping on empty space cancels
-- [ ] Dropping on another node creates an edge; the edge renders with predictable smooth routing, a clear arrowhead, and a label at the curve midpoint with a legibility halo
-- [ ] Edge label editable inline and via the inspector; 3 arrow ends (arrow, open line, double arrow) and 3 strokes (solid, dotted, thick) selectable
-- [ ] Edge selection highlights endpoints/stroke; inspector shows label, arrow, stroke, swap direction, and separated delete; swap reverses `from`/`to`
-- [ ] Edges re-route automatically on node move and group move; edge style changes appear in the canonical model/Mermaid output
-- [ ] All edge mutations participate in undo/redo and multi-select delete
+- [x] Hovering or selecting a node shows 4 ports (top, right, bottom, left); dragging from a port shows a live preview and highlights valid targets; dropping on empty space cancels
+- [x] Dropping on another node creates an edge; the edge renders with predictable smooth routing, a clear arrowhead, and a label at the curve midpoint with a legibility halo
+- [x] Edge label editable inline and via the inspector; 3 arrow ends (arrow, open line, double arrow) and 3 strokes (solid, dotted, thick) selectable
+- [x] Edge selection highlights endpoints/stroke; inspector shows label, arrow, stroke, swap direction, and separated delete; swap reverses `from`/`to`
+- [x] Edges re-route automatically on node move and group move; edge style changes appear in the canonical model/Mermaid output
+- [x] All edge mutations participate in undo/redo and multi-select delete
 - [ ] E2E: drag port-to-node, label edge, change arrow/stroke, swap, delete, move node and confirm re-route

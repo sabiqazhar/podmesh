@@ -1,10 +1,20 @@
-import { FolderOpen, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, FolderOpen, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { Shape } from '@podmesh/model';
+import type { Arrow, BoardEdge, Shape, Stroke } from '@podmesh/model';
 import type { Doc } from 'yjs';
 import { DIRECTION_OPTIONS, type Direction } from './board';
 import type { SceneNode } from './document';
-import { setNodeStyle, updateNodeClasses, updateNodeLabel, updateNodeShape } from './document';
+import {
+  setEdgeStyle,
+  setNodeStyle,
+  swapEdgeDirection,
+  updateEdgeArrow,
+  updateEdgeLabel,
+  updateEdgeStroke,
+  updateNodeClasses,
+  updateNodeLabel,
+  updateNodeShape,
+} from './document';
 import { PALETTE_SHAPES } from './shapes';
 import type { PanelDismiss } from './types';
 import type { BoardFileNode } from './vault';
@@ -17,6 +27,7 @@ interface InspectorProps {
   activeFile: BoardFileNode | undefined;
   folderPath: string;
   selectedNodes: SceneNode[];
+  selectedEdges: BoardEdge[];
   doc: Doc | null;
   onDirectionChange: (direction: Direction) => void;
   onShowGridChange: (showGrid: boolean) => void;
@@ -78,6 +89,107 @@ function DraftInput({
         }}
       />
     </div>
+  );
+}
+
+const ARROW_OPTIONS: ReadonlyArray<{ value: Arrow; label: string }> = [
+  { value: 'arrow_point', label: 'Arrow' },
+  { value: 'arrow_open', label: 'Open line' },
+  { value: 'double_arrow_point', label: 'Double arrow' },
+];
+
+const STROKE_OPTIONS: ReadonlyArray<{ value: Stroke; label: string }> = [
+  { value: 'normal', label: 'Solid' },
+  { value: 'dotted', label: 'Dotted' },
+  { value: 'thick', label: 'Thick' },
+];
+
+function EdgePanel({
+  edge,
+  doc,
+  onDeleteSelection,
+}: {
+  edge: BoardEdge;
+  doc: Doc;
+  onDeleteSelection: () => void;
+}) {
+  const arrowId = useId();
+  const strokeId = useId();
+
+  return (
+    <>
+      <DraftInput
+        label="Label"
+        value={edge.label}
+        onCommit={(value) => updateEdgeLabel(doc, edge.id, value)}
+      />
+
+      <div className="field">
+        <label htmlFor={arrowId} className="field-label">
+          Arrow ends
+        </label>
+        <select
+          id={arrowId}
+          className="select-input"
+          value={edge.arrow}
+          onChange={(event) => updateEdgeArrow(doc, edge.id, event.target.value as Arrow)}
+        >
+          {ARROW_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor={strokeId} className="field-label">
+          Stroke style
+        </label>
+        <select
+          id={strokeId}
+          className="select-input"
+          value={edge.stroke}
+          onChange={(event) => updateEdgeStroke(doc, edge.id, event.target.value as Stroke)}
+        >
+          {STROKE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <details className="inspector-advanced">
+        <summary>Advanced styles</summary>
+        <div className="inspector-advanced-body">
+          <DraftInput
+            label="Line color"
+            value={edge.styles?.stroke ?? ''}
+            placeholder="Default"
+            onCommit={(value) => setEdgeStyle(doc, edge.id, 'stroke', value)}
+          />
+        </div>
+      </details>
+
+      <div className="field">
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={() => swapEdgeDirection(doc, edge.id)}
+        >
+          <ArrowLeftRight size={14} aria-hidden="true" />
+          Swap direction
+        </button>
+      </div>
+
+      <div className="inspector-danger">
+        <button type="button" className="button-danger" onClick={onDeleteSelection}>
+          <Trash2 size={14} aria-hidden="true" />
+          Delete edge
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -159,10 +271,15 @@ function NodePanel({
   );
 }
 
+function pluralize(count: number, singular: string): string {
+  return `${count} ${count === 1 ? singular : `${singular}s`}`;
+}
+
 export function Inspector({
   activeFile,
   folderPath,
   selectedNodes,
+  selectedEdges,
   doc,
   onDirectionChange,
   onShowGridChange,
@@ -170,14 +287,20 @@ export function Inspector({
   onDeleteSelection,
   dismiss,
 }: InspectorProps) {
-  const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : undefined;
+  const selectedNode =
+    selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : undefined;
+  const selectedEdge =
+    selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : undefined;
+  const selectionCount = selectedNodes.length + selectedEdges.length;
   const title = !activeFile
     ? 'Board'
     : selectedNode
       ? 'Node'
-      : selectedNodes.length > 1
-        ? 'Selection'
-        : 'Board';
+      : selectedEdge
+        ? 'Edge'
+        : selectionCount > 1
+          ? 'Selection'
+          : 'Board';
 
   return (
     <div className="panel inspector-panel">
@@ -207,11 +330,21 @@ export function Inspector({
             doc={doc}
             onDeleteSelection={onDeleteSelection}
           />
-        ) : selectedNodes.length > 1 ? (
+        ) : selectedEdge && doc ? (
+          <EdgePanel
+            key={selectedEdge.id}
+            edge={selectedEdge}
+            doc={doc}
+            onDeleteSelection={onDeleteSelection}
+          />
+        ) : selectionCount > 1 ? (
           <>
             <p className="inspector-selection-summary">
-              {selectedNodes.length} nodes selected. Drag any selected node to move the selection
-              together.
+              {selectedNodes.length > 0 && selectedEdges.length === 0
+                ? `${pluralize(selectedNodes.length, 'node')} selected. Drag any selected node to move the selection together.`
+                : selectedNodes.length === 0 && selectedEdges.length > 0
+                  ? `${pluralize(selectedEdges.length, 'edge')} selected. Use Delete to remove them.`
+                  : `${pluralize(selectedNodes.length, 'node')} and ${pluralize(selectedEdges.length, 'edge')} selected. Delete removes the whole selection.`}
             </p>
             <div className="inspector-danger">
               <button type="button" className="button-danger" onClick={onDeleteSelection}>
@@ -262,8 +395,8 @@ export function Inspector({
             </div>
 
             <p className="inspector-hint">
-              Select a node to edit its label, shape, and styles. Double-click the canvas or press N
-              to add a node.
+              Select a node to edit its label, shape, and styles, or an edge to edit its label,
+              arrow, stroke, and direction. Double-click the canvas or press N to add a node.
             </p>
           </>
         )}
